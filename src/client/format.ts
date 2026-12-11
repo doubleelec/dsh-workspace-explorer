@@ -63,3 +63,58 @@ export function formatTreeBlock(name: string, entries: Array<{ rel: string; type
   if (truncated) out.push('…')
   return out.join('\n')
 }
+
+// ---------- 右栏 tab 接管:宿主文件地址(dsh-resource://file/session/<id>/<path>)----------
+const FILE_ADDRESS_PREFIX = 'dsh-resource://file/'
+
+/** 解析 session 域文件地址;absolute 域/非法地址返回 undefined(与宿主 parseFileAddress 同款语义)。 */
+export function parseSessionFileAddress(address: string): { sessionId: string; path: string } | undefined {
+  if (!address.startsWith(FILE_ADDRESS_PREFIX)) return undefined
+  const end = address.search(/[?#]/)
+  const body = end === -1 ? address.slice(FILE_ADDRESS_PREFIX.length) : address.slice(FILE_ADDRESS_PREFIX.length, end)
+  const segs = body.split('/')
+  if (segs[0] !== 'session') return undefined
+  const rawId = segs[1]
+  const rawPath = segs.slice(2)
+  if (!rawId || rawPath.length === 0) return undefined
+  try {
+    return { sessionId: decodeURIComponent(rawId), path: rawPath.map((s) => decodeURIComponent(s)).join('/') }
+  } catch {
+    return undefined
+  }
+}
+
+/** 地址末段文件名(tab 标题用,逐段解码)。 */
+export function basenameOfAddress(address: string): string {
+  const clean = address.split(/[?#]/)[0] ?? address
+  const last = clean.slice(clean.lastIndexOf('/') + 1)
+  if (last === '') return address
+  try { return decodeURIComponent(last) } catch { return last }
+}
+
+/** 绝对文件系统路径?盘符形(C:/)、根形(/…)、UNC(//server)均算,反斜杠先归一。 */
+export function isAbsoluteFsPath(p: string): boolean {
+  const n = p.replace(/\\/g, '/')
+  return n.startsWith('/') || /^[A-Za-z]:(\/|$)/.test(n)
+}
+
+/**
+ * abs 在 root 之下时返回相对部分(相等返回 ''),不在其下返回 undefined。
+ * 比较大小写不敏感(Windows 盘符/路径大小写惯例),切片用原始归一串保大小写。
+ */
+export function relFromAbs(root: string, abs: string): string | undefined {
+  const nr = root.replace(/\\/g, '/').replace(/\/+$/, '')
+  const na = abs.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (nr === '') return undefined
+  if (na.toLowerCase() === nr.toLowerCase()) return ''
+  const prefix = nr.toLowerCase() + '/'
+  if (!na.toLowerCase().startsWith(prefix)) return undefined
+  return na.slice(nr.length + 1)
+}
+
+/** 1-based 行号 → 0-based 页号(与 peek 分页 pageSize 对齐)。 */
+export function pageForLine(line: number, pageSize: number): number {
+  if (!Number.isFinite(line) || line <= 1) return 0
+  const size = pageSize > 0 ? Math.floor(pageSize) : 200
+  return Math.floor((Math.floor(line) - 1) / size)
+}

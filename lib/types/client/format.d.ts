@@ -25,3 +25,19 @@ export declare function formatTreeBlock(name: string, entries: Array<{
     type: string;
     name: string;
 }>, truncated: boolean): string;
+/** 解析 session 域文件地址;absolute 域/非法地址返回 undefined(与宿主 parseFileAddress 同款语义)。 */
+export declare function parseSessionFileAddress(address: string): {
+    sessionId: string;
+    path: string;
+} | undefined;
+/** 地址末段文件名(tab 标题用,逐段解码)。 */
+export declare function basenameOfAddress(address: string): string;
+/** 绝对文件系统路径?盘符形(C:/)、根形(/…)、UNC(//server)均算,反斜杠先归一。 */
+export declare function isAbsoluteFsPath(p: string): boolean;
+/**
+ * abs 在 root 之下时返回相对部分(相等返回 ''),不在其下返回 undefined。
+ * 比较大小写不敏感(Windows 盘符/路径大小写惯例),切片用原始归一串保大小写。
+ */
+export declare function relFromAbs(root: string, abs: string): string | undefined;
+/** 1-based 行号 → 0-based 页号(与 peek 分页 pageSize 对齐)。 */
+export declare function pageForLine(line: number, pageSize: number): number;

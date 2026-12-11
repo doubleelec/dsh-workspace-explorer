@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0] - 2026-12-11
+
+### 新功能 Feature
+
+- **接管默认文件打开** — 会话里点击文件(引用 chip、宿主内置文件树等)优先在右侧栏以本插件的预览/编辑打开(extension 档压过内置 fallback 预览),不再默认走宿主文本预览;设置里可关(关后新打开交回内置,已打开标签不受影响),关时只影响 `dsh-resource://file/session/…` 域 / **Take over default file opening** — clicking a file in a session (reference chips, the built-in file tree, etc.) now opens it in the right sidebar with this plugin's preview/editor (extension band beats the built-in fallback preview); toggleable in settings (off returns newly opened files to the built-in preview; already-open tabs unaffected), session-scoped addresses only.
+- **行号导航** — 打开文件时带行号参数(`line`)会预读到目标行所在页并滚动高亮约 3 秒,手动翻页/重载不重复触发 / **Line navigation** — opening a file with a line parameter preloads that page and scrolls to/highlight the line for ~3s; manual paging/reload does not retrigger it.
+- **文件变更自动重载** — 文件被外部修改时按 `useResource` 的版本变化自动刷新预览(可关);编辑中未保存只提示不覆盖,工具栏「重载」按钮与标题栏刷新快捷键随时手动刷新 / **Auto-reload on external change** — previews refresh automatically when the file changes externally (toggleable); unsaved edits only get a notice instead of being overwritten, with a Reload button and the title-bar refresh shortcut for manual reloads.
+
 ## [0.10.4] - 2026-10-23
 
 ### 改进 Improvement

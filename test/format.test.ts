@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basename, extOf, fmtSize, formatTreeBlock, normPath } from '../src/client/format'
+import { basename, basenameOfAddress, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, normPath, pageForLine, parseSessionFileAddress, relFromAbs } from '../src/client/format'
 
 describe('fmtSize', () => {
   it('renders bytes under 1KB', () => {
@@ -86,6 +86,99 @@ describe('formatTreeBlock', () => {  it('renders a bare root', () => {
 
   it('appends a truncation marker', () => {
     expect(formatTreeBlock('ws', [], true)).toBe('ws/\n…')
+  })
+})
+
+describe('parseSessionFileAddress', () => {
+  it('parses a session-scoped file address', () => {
+    expect(parseSessionFileAddress('dsh-resource://file/session/s1/src/a.ts')).toEqual({ sessionId: 's1', path: 'src/a.ts' })
+  })
+
+  it('decodes percent-encoded segments and keeps drive colons', () => {
+    expect(parseSessionFileAddress('dsh-resource://file/session/s1/D:/My%20Docs/x%20y.md')).toEqual({ sessionId: 's1', path: 'D:/My Docs/x y.md' })
+  })
+
+  it('ignores query and fragment suffixes', () => {
+    expect(parseSessionFileAddress('dsh-resource://file/session/s1/a.ts?line=42#frag')).toEqual({ sessionId: 's1', path: 'a.ts' })
+  })
+
+  it('rejects absolute-scope and non-file addresses', () => {
+    expect(parseSessionFileAddress('dsh-resource://file/absolute/home/me/a.ts')).toBeUndefined()
+    expect(parseSessionFileAddress('sidebar://guide')).toBeUndefined()
+    expect(parseSessionFileAddress('dsh-resource://file/session/s1')).toBeUndefined()
+    expect(parseSessionFileAddress('dsh-resource://file/session//a.ts')).toBeUndefined()
+  })
+
+  it('rejects malformed percent escapes', () => {
+    expect(parseSessionFileAddress('dsh-resource://file/session/s1/%E0%A4%A')).toBeUndefined()
+  })
+})
+
+describe('basenameOfAddress', () => {
+  it('returns the decoded last segment', () => {
+    expect(basenameOfAddress('dsh-resource://file/session/s1/src/a%20b.ts')).toBe('a b.ts')
+    expect(basenameOfAddress('dsh-resource://file/session/s1/C:/x/y.ts?line=3')).toBe('y.ts')
+  })
+
+  it('falls back to the raw address when there is no segment', () => {
+    expect(basenameOfAddress('dsh-resource://file/session/s1/')).toBe('dsh-resource://file/session/s1/')
+  })
+})
+
+describe('isAbsoluteFsPath', () => {
+  it('recognizes drive, root and UNC forms', () => {
+    expect(isAbsoluteFsPath('C:/x/y.ts')).toBe(true)
+    expect(isAbsoluteFsPath('C:\\x\\y.ts')).toBe(true)
+    expect(isAbsoluteFsPath('/home/me/y.ts')).toBe(true)
+    expect(isAbsoluteFsPath('//server/share/y.ts')).toBe(true)
+  })
+
+  it('rejects relative paths', () => {
+    expect(isAbsoluteFsPath('src/a.ts')).toBe(false)
+    expect(isAbsoluteFsPath('./a.ts')).toBe(false)
+    expect(isAbsoluteFsPath('a:b.ts')).toBe(false)
+  })
+})
+
+describe('relFromAbs', () => {
+  it('returns the relative part inside the root', () => {
+    expect(relFromAbs('D:/Ws/Proj', 'D:/Ws/Proj/src/a.ts')).toBe('src/a.ts')
+  })
+
+  it('returns empty string for the root itself', () => {
+    expect(relFromAbs('D:/Ws/Proj/', 'D:/Ws/Proj')).toBe('')
+  })
+
+  it('is case-insensitive on the prefix but preserves the remainder case', () => {
+    expect(relFromAbs('d:/ws/proj', 'D:/WS/Proj/Src/A.TS')).toBe('Src/A.TS')
+  })
+
+  it('rejects paths outside the root', () => {
+    expect(relFromAbs('D:/Ws/Proj', 'D:/Ws/Other/a.ts')).toBeUndefined()
+    expect(relFromAbs('D:/Ws/Proj', 'D:/Ws/ProjX/a.ts')).toBeUndefined()
+    expect(relFromAbs('', 'D:/Ws/Proj/a.ts')).toBeUndefined()
+  })
+})
+
+describe('pageForLine', () => {
+  it('maps 1-based lines to 0-based pages', () => {
+    expect(pageForLine(1, 200)).toBe(0)
+    expect(pageForLine(200, 200)).toBe(0)
+    expect(pageForLine(201, 200)).toBe(1)
+    expect(pageForLine(400, 200)).toBe(1)
+    expect(pageForLine(401, 200)).toBe(2)
+  })
+
+  it('clamps invalid input to the first page', () => {
+    expect(pageForLine(0, 200)).toBe(0)
+    expect(pageForLine(-5, 200)).toBe(0)
+    expect(pageForLine(Number.NaN, 200)).toBe(0)
+    expect(pageForLine(Number.POSITIVE_INFINITY, 200)).toBe(0)
+  })
+
+  it('defaults the page size when it is not positive', () => {
+    expect(pageForLine(201, 0)).toBe(1)
+    expect(pageForLine(201, -1)).toBe(1)
   })
 })
 

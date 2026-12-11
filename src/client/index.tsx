@@ -6,11 +6,11 @@
  * 通过 /dsh-we/api/* JSON 路由调用 Host(list / peek / config)。
  * 浏览器 bundle(src/client/index.tsx → lib/client.js,__ModuleLoader__ 格式)。
  */
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
-import { basename, extOf, fmtSize, formatTreeBlock, visibleEntries } from './format'
+import { basename, basenameOfAddress, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, pageForLine, parseSessionFileAddress, relFromAbs, visibleEntries } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
 import { isMermaidLang, loadMermaid } from './mermaid'
@@ -72,6 +72,13 @@ const DICTS: Record<string, Record<string, string>> = {
     'settings.refStyle': '文件引用格式', 'settings.refStyle.rel': '相对路径', 'settings.refStyle.abs': '绝对路径',
     'settings.restore': '恢复默认', 'settings.note': '配置在本次会话内生效,重启插件后恢复默认。',
     'settings.nav': '工作区文件', 'settings.version': '版本 v{ver}',
+    'settings.open': '文件打开',
+    'settings.takeover': '接管默认文件打开', 'settings.takeover.desc': '会话里点击文件时优先在右侧栏用本插件预览;关闭交回 DSH 内置预览(已打开的标签不受影响)',
+    'settings.autoRefresh': '文件变更自动重载', 'settings.autoRefresh.desc': '文件被外部修改时自动刷新预览;编辑中未保存则只提醒',
+    'takeover.changed': '文件已变更', 'takeover.reloadNow': '立即重载', 'takeover.reload': '重载',
+    'takeover.dir': '这是一个文件夹(地址指向工作区根目录),没有可显示的文件内容。',
+    'takeover.outside': '该文件不在会话工作区内,本插件无法读取。',
+    'takeover.invalid': '无法识别的文件地址。', 'takeover.noroot': '尚不知道该会话的工作区目录,无法读取文件。',
     'star.ask': '⭐ 授人 Star，手留余香',
     'star.cta': '★ 给一颗 Star',
     'drawer.tip': '文件目录', 'drawer.open': '打开文件抽屉', 'drawer.label': '工作区文件',
@@ -113,6 +120,13 @@ const DICTS: Record<string, Record<string, string>> = {
     'settings.refStyle': 'File reference format', 'settings.refStyle.rel': 'Relative path', 'settings.refStyle.abs': 'Absolute path',
     'settings.restore': 'Reset to defaults', 'settings.note': 'Settings apply for this run; they reset when the plugin restarts.',
     'settings.nav': 'Workspace Explorer', 'settings.version': 'Version v{ver}',
+    'settings.open': 'File opening',
+    'settings.takeover': 'Take over default file opening', 'settings.takeover.desc': 'Clicking a file in a session opens it here in the right sidebar first; off returns to the built-in preview (already-open tabs unaffected)',
+    'settings.autoRefresh': 'Auto-reload on file change', 'settings.autoRefresh.desc': 'Refresh the preview when the file changes externally; unsaved edits only get a notice',
+    'takeover.changed': 'File changed', 'takeover.reloadNow': 'Reload now', 'takeover.reload': 'Reload',
+    'takeover.dir': 'This is a folder (the address points at the workspace root); there is no file content to show.',
+    'takeover.outside': 'This file is outside the session workspace and cannot be read here.',
+    'takeover.invalid': 'Unrecognized file address.', 'takeover.noroot': 'This session\u2019s workspace directory is not known yet, so the file cannot be read.',
     'star.ask': '⭐ Give Stars, keep the fragrance',
     'star.cta': '★ Give a Star',
     'drawer.tip': 'Files', 'drawer.open': 'Open files drawer', 'drawer.label': 'Workspace Files',
@@ -183,8 +197,12 @@ interface WsCfg {
   refStyle: 'relative' | 'absolute'
   /** 默认宽度:仅左下角拉手双击恢复时用,平时宽度由手动拖拽记忆 */
   width: number
+  /** 接管默认文件打开:会话里点击文件优先用本插件右栏 tab(extension 档),关则交回内置预览 */
+  takeover: boolean
+  /** 文件被外部修改时自动重载右栏预览(编辑未保存时只提醒) */
+  autoRefresh: boolean
 }
-const CFG_DEFAULTS: WsCfg = { hideNoise: true, showSize: true, refStyle: 'relative', width: 384 }
+const CFG_DEFAULTS: WsCfg = { hideNoise: true, showSize: true, refStyle: 'relative', width: 384, takeover: true, autoRefresh: true }
 let cfg: WsCfg = { ...CFG_DEFAULTS }
 const cfgListeners = new Set<(c: WsCfg) => void>()
 const getCfg = (): WsCfg => cfg
@@ -371,6 +389,424 @@ function renderMdBlocks(nodes: MdNode[], keyPrefix: string): React.ReactNode[] {
   })
 }
 
+/** 每会话 cwd 表(右栏接管按地址里的 sessionId 查根目录;每次 sessions 快照刷新全量重写) */
+const sessionCwds = new Map<string, string>()
+const sessionCwdListeners = new Set<() => void>()
+function notifySessionCwds(): void { sessionCwdListeners.forEach((fn) => fn()) }
+function getSessionCwd(sessionId: string): string | null {
+  return sessionCwds.get(sessionId) ?? null
+}
+function setSessionCwd(sessionId: string, cwd: string | null): boolean {
+  if (cwd) {
+    if (sessionCwds.get(sessionId) === cwd) return false
+    sessionCwds.set(sessionId, cwd)
+    return true
+  }
+  return sessionCwds.delete(sessionId)
+}
+function subscribeSessionCwds(fn: () => void): () => void {
+  sessionCwdListeners.add(fn)
+  return () => { sessionCwdListeners.delete(fn) }
+}
+
+// ---------- 右栏接管 tab(extension 档:会话里点文件默认走本插件预览) ----------
+// 宿主选型:tab 注册表按档位 extension > builtin > fallback 排名(内置 text 是
+// fallback),故本插件以 extension 档 + dsh-resource://file/** pattern 注册即可
+// 压过内置;kind 必须自选新值(不能和内置同 kind,同 kind 的 fallback 会拒绝共存)。
+// 正文走自有 /dsh-we/api/peek(会话 cwd 同源),不依赖宿主 Remote 读文件接口。
+const FILE_TAB_ID = '@doubleelec/dsh-workspace-explorer'
+const FILE_TAB_KIND = 'dsh-workspace-explorer/file'
+const WHOLE_MAX = 512 * 1024
+const PAGE_SIZE = 200
+
+interface TabPropsLike {
+  useTabInfo?: () => {
+    tab: {
+      contentId?: string
+      navigation?: { params?: { line?: number } | undefined; revision?: number }
+      signal?: AbortSignal
+      actions?: { bindCommands?: (c: { refresh?: () => void }) => unknown; close?: () => void }
+    }
+  }
+  useResource?: <P extends string>(address: string) => { status?: string; value?: { version?: string; absolutePath?: string } | undefined }
+  sessionId?: string
+}
+
+/** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
+function useCwdVersion(): number {
+  const [v, setV] = useState(0)
+  useEffect(() => subscribeSessionCwds(() => setV((n) => n + 1)), [])
+  return v
+}
+
+function useTakeoverCfg(): { takeover: boolean; autoRefresh: boolean } {
+  const [c, setC] = useState<{ takeover: boolean; autoRefresh: boolean }>({ takeover: cfg.takeover, autoRefresh: cfg.autoRefresh })
+  useEffect(() => subscribeCfg((v) => setC({ takeover: v.takeover, autoRefresh: v.autoRefresh })), [])
+  return c
+}
+
+/** 地址 → {root, rel} 或拒绝原因;绝对页→ 工作区相对。 */
+function resolveTakeoverTarget(
+  address: string,
+  sessionId: string | undefined,
+  cwdFor: (id: string) => string | null,
+): { root: string; rel: string } | { error: string } {
+  const parsed = parseSessionFileAddress(address)
+  if (!parsed) return { error: 'invalid' }
+  const cwd = cwdFor(parsed.sessionId) ?? (parsed.sessionId === sessionId ? activeCwd : null)
+  if (!cwd) return { error: 'noroot' }
+  const p = parsed.path.replace(/\\/g, '/')
+  if (p === '') return { error: 'dir' }
+  if (isAbsoluteFsPath(p)) {
+    const rel = relFromAbs(cwd, p)
+    if (rel === undefined) return { error: 'outside' }
+    if (rel === '') return { error: 'dir' }
+    return { root: cwd, rel }
+  }
+  const clean = p.replace(/^(\.\/)+/, '')
+  if (clean === '' || clean.startsWith('../') || clean === '..') return { error: 'outside' }
+  return { root: cwd, rel: clean }
+}
+
+interface TabState {
+  loading: boolean
+  error: string | null
+  data: PeekResult | null
+  page: number
+  mode: 'preview' | 'edit'
+  editContent: string
+  dirty: boolean
+  saving: boolean
+  saveError: string | null
+  changed: boolean
+  version: string | undefined
+}
+
+/** 右栏 tab 正文:预览 / 编辑 / 行号定位 / 变更重载。 */
+function FileTabBody(props: TabPropsLike) {
+  const useTabInfo = props.useTabInfo
+  const useResource = props.useResource
+  const sessionId = props.sessionId
+  const { autoRefresh } = useTakeoverCfg()
+  const cwdVersion = useCwdVersion()
+  void cwdVersion
+  const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : undefined
+  const contentId = tabInfo?.tab.contentId ?? ''
+  const lineParam = tabInfo?.tab.navigation?.params?.line
+  const revision = tabInfo?.tab.navigation?.revision ?? 0
+  const signal = tabInfo?.tab.signal
+  const tabActions = tabInfo?.tab.actions
+  const res = typeof useResource === 'function' && contentId !== '' ? useResource<'file'>(contentId) : undefined
+  const liveVersion = res?.value?.version
+
+  const target = useMemo(
+    () => resolveTakeoverTarget(contentId, sessionId, getSessionCwd),
+    // cwdVersion 变化时重算(getSessionCwd 读取的外置表不在依赖里)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contentId, sessionId, cwdVersion],
+  )
+  const targetKey = 'root' in target ? `${target.root}\n${target.rel}` : `err:${target.error}`
+
+  const [state, setState] = useState<TabState>({
+    loading: true, error: null, data: null, page: 0, mode: 'preview',
+    editContent: '', dirty: false, saving: false, saveError: null, changed: false, version: undefined,
+  })
+  const [mdView, setMdView] = useState<'rendered' | 'source'>(() => getSavedMdView())
+  const [htmlView, setHtmlView] = useState<'rendered' | 'source'>(() => getSavedHtmlView())
+  const [fontStep, setFontStep] = useState(0)
+  const fontScale = [0.85, 1, 1.18, 1.36, 1.56][Math.min(Math.max(fontStep + 1, 0), 4)] ?? 1
+  const preRef = useRef<HTMLPreElement | null>(null)
+  const mdRef = useRef<HTMLDivElement | null>(null)
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const autoRefreshRef = useRef(autoRefresh)
+  autoRefreshRef.current = autoRefresh
+  const seenLineRef = useRef<{ revision: number; line: number | undefined }>({ revision: -1, line: undefined })
+  const scrollingRef = useRef(false)
+
+  const load = useCallback(async (root: string, rel: string, page: number, keepMode = false, via: 'init' | 'reload' = 'init'): Promise<void> => {
+    if (signal?.aborted) return
+    setState((prev) => ({
+      ...prev, loading: true, error: keepMode ? prev.error : null, page,
+      mode: keepMode && prev.mode === 'edit' ? 'edit' : 'preview',
+      editContent: keepMode ? prev.editContent : '',
+      dirty: keepMode ? prev.dirty : false,
+      saving: false, saveError: null,
+      changed: false,
+      version: via === 'reload' ? liveVersion ?? prev.version : prev.version,
+    }))
+    try {
+      const first = await api<PeekResult>('peek', { root, rel, offset: page * PAGE_SIZE, limit: PAGE_SIZE })
+      if (!first.ok) throw new Error(first.error ?? 'unknown')
+      if (signal?.aborted) return
+      const size = first.size ?? 0
+      const binary = first.binary === true
+      let data = first
+      if (!binary && size <= WHOLE_MAX) {
+        const whole = await api<PeekResult>('peek', { root, rel, whole: true })
+        if (!whole.ok) throw new Error(whole.error ?? 'unknown')
+        data = whole
+      }
+      if (signal?.aborted) return
+      setState((prev) => ({
+        ...prev, loading: false, error: null, data, page,
+        mode: keepMode && prev.mode === 'edit' ? 'edit' : 'preview',
+        editContent: keepMode ? prev.editContent : '',
+        dirty: keepMode ? prev.dirty : false,
+        saving: false, saveError: null,
+        changed: false,
+        version: liveVersion ?? prev.version,
+      }))
+    } catch (err) {
+      if (signal?.aborted) return
+      setState((prev) => ({
+        ...prev, loading: false, data: prev.data, error: String((err as Error)?.message ?? err), page,
+        mode: keepMode ? prev.mode : 'preview',
+        editContent: keepMode ? prev.editContent : '',
+        dirty: keepMode ? prev.dirty : false,
+        saving: false, saveError: null, changed: false,
+        version: liveVersion ?? prev.version,
+      }))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signal, liveVersion])
+
+  // 首次/地址变化:读文件(行号参数决定起始页);同一 revision 的后续 effect 不再重复标记,
+  // 定位 effect 等数据到齐后自己滚动(仅当目标行不在预加载的那一页时才另读一页)
+  useEffect(() => {
+    if (!('root' in target)) return
+    if (seenLineRef.current.revision !== revision || seenLineRef.current.line !== lineParam) {
+      seenLineRef.current = { revision: -1, line: lineParam }
+    }
+    void load(target.root, target.rel, pageForLine(lineParam ?? 1, PAGE_SIZE))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey, revision])
+
+  // 行号定位:数据到齐后滚动到目标行并高亮数秒
+  useEffect(() => {
+    if (state.loading || state.error || !state.data || state.mode === 'edit') return
+    const seen = seenLineRef.current
+    if (seen.revision === revision && seen.line === lineParam) return
+    seenLineRef.current = { revision, line: lineParam }
+    const line = lineParam
+    if (line === undefined || line <= 0) return
+    const page = Math.floor((line - 1) / PAGE_SIZE)
+    if (page !== state.page) {
+      if ('root' in target) void load(target.root, target.rel, page)
+      return
+    }
+    const startLine = state.data.startLine ?? state.page * PAGE_SIZE
+    const row = (line - 1) - startLine
+    const host = preRef.current ?? mdRef.current
+    if (!host || row < 0) return
+    scrollingRef.current = true
+    const lh = parseFloat(getComputedStyle(host).lineHeight || '0') || 18
+    const top = host.scrollTop
+    host.scrollTop = Math.max(0, top + row * lh - 24)
+    window.setTimeout(() => { scrollingRef.current = false }, 450)
+    // 行号高亮:给目标行包一个临时标记,3 秒后清除
+    if (preRef.current && state.data.content) {
+      const rows = preRef.current.querySelectorAll(':scope > [data-line]')
+      const el = rows[row] as HTMLElement | undefined
+      if (el) {
+        el.dataset.dshweLine = '1'
+        window.setTimeout(() => { delete el.dataset.dshweLine }, 3000)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.data, state.loading, state.error, state.mode, revision, lineParam, targetKey])
+
+  // 文件变更:version 变化 → 自动重载(预览态)或只提醒(编辑未保存)
+  useEffect(() => {
+    if (liveVersion === undefined) return
+    const cur = stateRef.current
+    if (cur.version === undefined) {
+      setState((prev) => ({ ...prev, version: liveVersion }))
+      return
+    }
+    if (liveVersion === cur.version) return
+    if (cur.mode === 'edit' && cur.dirty) {
+      setState((prev) => ({ ...prev, changed: true, version: liveVersion }))
+      return
+    }
+    if (autoRefreshRef.current) {
+      if ('root' in target) void load(target.root, target.rel, cur.page, false, 'reload')
+    } else {
+      setState((prev) => ({ ...prev, changed: true, version: liveVersion }))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveVersion, targetKey])
+
+  // 刷新命令(标题栏刷新快捷键)
+  useEffect(() => {
+    if (!tabActions?.bindCommands) return
+    return tabActions.bindCommands({
+      refresh: () => { if ('root' in target) void load(target.root, target.rel, stateRef.current.page, false, 'reload') },
+    }) as () => void
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabActions, targetKey])
+
+  const reloadNow = (): void => {
+    if ('root' in target) void load(target.root, target.rel, stateRef.current.page, false, 'reload')
+  }
+  const enterEdit = async (): Promise<void> => {
+    const cur = stateRef.current
+    if (!cur.data || cur.data.binary || (cur.data.size ?? 0) > WHOLE_MAX || !('root' in target)) return
+    let full = cur.data.content ?? ''
+    if (cur.data.hasMore) {
+      const res2 = await api<PeekResult>('peek', { root: target.root, rel: target.rel, whole: true })
+      if (!res2.ok || res2.content == null) return
+      full = res2.content
+    }
+    setState((prev) => ({ ...prev, mode: 'edit', editContent: full, dirty: false, saveError: null }))
+  }
+  const saveEdit = async (): Promise<void> => {
+    const cur = stateRef.current
+    if (!('root' in target) || cur.mode !== 'edit' || cur.saving) return
+    setState((prev) => ({ ...prev, saving: true, saveError: null }))
+    try {
+      const expected = cur.data?.size ?? (cur.editContent.length ? undefined : 0)
+      const res2 = await api<{ ok: boolean; error?: string; size?: number }>('write', {
+        root: target.root, rel: target.rel, content: cur.editContent, expectedSize: expected,
+      })
+      if (!res2.ok) {
+        setState((prev) => ({ ...prev, saving: false, saveError: tr('edit.save.fail') + (res2.error === 'file-changed' ? '文件已被外部修改' : (res2.error ?? 'unknown')) }))
+        return
+      }
+      setState((prev) => ({
+        ...prev, saving: false, dirty: false, mode: 'preview', changed: false,
+        data: prev.data ? { ...prev.data, content: prev.editContent, size: res2.size ?? prev.data.size, lineCount: prev.editContent.length === 0 ? 0 : prev.editContent.split('\n').length } : prev.data,
+        version: liveVersion ?? prev.version,
+      }))
+    } catch (err) {
+      setState((prev) => ({ ...prev, saving: false, saveError: tr('edit.save.fail') + String((err as Error)?.message ?? err) }))
+    }
+  }
+  const exitEdit = (keep: boolean): void => {
+    if (keep) { void saveEdit(); return }
+    setState((prev) => ({ ...prev, mode: 'preview', editContent: '', dirty: false, saveError: null }))
+  }
+
+  if (!('root' in target)) {
+    const msg = target.error === 'dir' ? tr('takeover.dir')
+      : target.error === 'outside' ? tr('takeover.outside')
+      : target.error === 'noroot' ? tr('takeover.noroot')
+      : tr('takeover.invalid')
+    return <div className={C('dshwe-tabpage')}><div className={C('dshwe-note')}>{msg}</div></div>
+  }
+
+  const name = basename(target.rel)
+  const d = state.data
+  const isEdit = state.mode === 'edit'
+  const isMd = isMarkdownFile(name)
+  const isHtml = isHtmlFile(name)
+  const mdRendered = isMd && !isEdit && !state.loading && state.error === null && !!d && !d.binary && d.hasMore !== true && state.page === 0
+  const htmlRendered = isHtml && !isEdit && !state.loading && state.error === null && !!d && !d.binary && d.hasMore !== true && state.page === 0
+  const canInline = !state.loading && !state.error && !!d && !d.binary && (d.size ?? 0) <= 32768
+  const canEdit = !state.loading && !state.error && !!d && !d.binary && (d.size ?? 0) <= WHOLE_MAX
+  const metaBits: string[] = []
+  if (d?.size != null) metaBits.push(fmtSize(d.size))
+  if (d?.lineCount != null && d.lineCount > 0) metaBits.push(tr('preview.lines', { n: d.lineCount }))
+  if (!isEdit && (state.page > 0 || d?.hasMore === true)) metaBits.push(tr('preview.page', { n: state.page + 1 }))
+  if (isEdit && state.dirty) metaBits.push(tr('edit.dirty'))
+
+  let contentArea: React.ReactNode
+  if (state.loading) {
+    contentArea = <div className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('read')}</div>
+  } else if (state.error) {
+    contentArea = <div className={C('dshwe-note dshwe-note-err')}>{tr('read.fail')}{state.error}</div>
+  } else if (d?.binary) {
+    contentArea = <div className={C('dshwe-note')}>{tr('binary')}</div>
+  } else if (isEdit) {
+    contentArea = (
+      <textarea className={C('dshwe-editor')} value={state.editContent} spellCheck={false}
+        onChange={(e) => setState((prev) => ({ ...prev, editContent: e.target.value, dirty: true }))} />
+    )
+  } else if (mdRendered && mdView === 'rendered') {
+    contentArea = <div ref={mdRef} className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), target.rel)}</div>
+  } else if (htmlRendered && htmlView === 'rendered') {
+    contentArea = <iframe className={C('dshwe-html')} sandbox="" srcDoc={d?.content ?? ''} title={name} referrerPolicy="no-referrer" />
+  } else {
+    const lines = (d?.content ?? '').split('\n')
+    const startLine = d?.startLine ?? state.page * PAGE_SIZE
+    contentArea = (
+      <pre ref={preRef} className={C('dshwe-preview-pre')} style={{ fontSize: `${fontScale}em` }}>
+        {lines.map((ln, i) => <span key={i} data-line={startLine + i + 1}>{i === lines.length - 1 ? ln : ln + '\n'}</span>)}
+      </pre>
+    )
+  }
+
+  const insertRef = (): void => {
+    const useRel = cfg.refStyle === 'relative' && target.root === activeCwd
+    const p = useRel ? target.rel : `${target.root.replace(/\/+$/, '')}/${target.rel}`
+    getBridge()?.insert(`@${p}`)
+  }
+  const insertBody = async (): Promise<void> => {
+    if (!d || d.binary || (d.size ?? 0) > 32768 || !('root' in target)) return
+    const res2 = await api<PeekResult>('peek', { root: target.root, rel: target.rel, whole: true })
+    if (!res2.ok || res2.content == null) return
+    getBridge()?.insert(res2.content)
+  }
+
+  return (
+    <div className={C('dshwe-tabpage')}>
+      <div className={C('dshwe-preview-head')}>
+        <div className={C('dshwe-preview-name')}>{name}</div>
+        <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
+        {isEdit ? (
+          <>
+            {state.saving ? <span className={C('dshwe-edit-saving')}>{tr('edit.saving')}</span> : null}
+            {state.saveError ? <span className={C('dshwe-edit-saveerr')}>{state.saveError}</span> : null}
+            <button type="button" className={C('dshwe-prevbtn')} disabled={state.saving || !state.dirty} onClick={() => void saveEdit()}>{tr('edit.save')}</button>
+            <button type="button" className={C('dshwe-prevbtn')} onClick={() => exitEdit(false)}>{tr('edit.discard')}</button>
+          </>
+        ) : (
+          <>
+            {(state.page > 0 || d?.hasMore === true) && !state.loading ? (
+              <>
+                <button type="button" className={C('dshwe-pager-btn')} disabled={state.page === 0 || state.loading} onClick={() => void load(target.root, target.rel, state.page - 1)} title={tr('preview.prev')} aria-label={tr('preview.prev')}>‹</button>
+                <button type="button" className={C('dshwe-pager-btn')} disabled={d?.hasMore !== true || state.loading} onClick={() => void load(target.root, target.rel, state.page + 1)} title={tr('preview.next')} aria-label={tr('preview.next')}>›</button>
+              </>
+            ) : null}
+            <button type="button" className={C('dshwe-pager-btn')} disabled={fontStep <= -1 || state.loading || (htmlRendered && htmlView === 'rendered')} onClick={() => setFontStep((s) => Math.max(-1, s - 1))} title={tr('font.dec')} aria-label={tr('font.dec')}>A-</button>
+            <button type="button" className={C('dshwe-pager-btn')} disabled={fontStep >= 3 || state.loading || (htmlRendered && htmlView === 'rendered')} onClick={() => setFontStep((s) => Math.min(3, s + 1))} title={tr('font.inc')} aria-label={tr('font.inc')}>A+</button>
+            {mdRendered ? (
+              <button type="button" className={C('dshwe-prevbtn') + (mdView === 'source' ? ` ${C('dshwe-prevbtn-on')}` : '')}
+                onClick={() => { const v = mdView === 'rendered' ? 'source' : 'rendered'; setMdView(v); saveMdView(v) }}
+                title={mdView === 'rendered' ? tr('md.source.tip') : tr('md.rendered.tip')}>
+                {mdView === 'rendered' ? tr('md.source') : tr('md.rendered')}
+              </button>
+            ) : null}
+            {htmlRendered ? (
+              <button type="button" className={C('dshwe-prevbtn') + (htmlView === 'source' ? ` ${C('dshwe-prevbtn-on')}` : '')}
+                onClick={() => { const v = htmlView === 'rendered' ? 'source' : 'rendered'; setHtmlView(v); saveHtmlView(v) }}
+                title={htmlView === 'rendered' ? tr('html.source.tip') : tr('html.rendered.tip')}>
+                {htmlView === 'rendered' ? tr('html.source') : tr('html.rendered')}
+              </button>
+            ) : null}
+            {canEdit ? <button type="button" className={C('dshwe-prevbtn')} onClick={() => void enterEdit()}>{tr('edit')}</button> : null}
+            <button type="button" className={C('dshwe-prevbtn')} disabled={state.loading} onClick={reloadNow} title={tr('takeover.reload')} aria-label={tr('takeover.reload')}>{tr('takeover.reload')}</button>
+          </>
+        )}
+      </div>
+      {state.changed ? (
+        <div className={C('dshwe-changedbar')}>
+          <span>{tr('takeover.changed')}</span>
+          <button type="button" className={C('dshwe-prevbtn')} onClick={reloadNow}>{tr('takeover.reloadNow')}</button>
+        </div>
+      ) : null}
+      {contentArea}
+      {!isEdit ? (
+        <div className={C('dshwe-preview-actions')}>
+          <button type="button" className={C('dshwe-prevbtn')} onClick={insertRef}>{tr('btn.ref')}</button>
+          <button type="button" className={C('dshwe-prevbtn')} disabled={!canInline}
+            title={canInline ? tr('btn.content.tip') : tr('btn.content.no')} onClick={() => void insertBody()}>{tr('btn.content')}</button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 // ---------- 共享状态(面板开关 / 输入桥) ----------
 const openListeners = new Set<(v: boolean) => void>()
 let open = false
@@ -536,6 +972,7 @@ const setActiveRoot = (r: string | null): void => {
 
 /** 从 sessions 服务自动推导工作区根目录(面板未打开时的 fallback) */
 let sessionsCwdRoot: string | null = null
+
 /** 当前会话的 cwd(用于 @ 引用格式化:判断是否可用相对路径) */
 let activeCwd: string | null = null
 const cwdListeners = new Set<(c: string | null) => void>()
@@ -710,6 +1147,9 @@ function SettingsView() {
       <SwitchRow label={tr('settings.hideNoise')} caption={tr('settings.hideNoise.desc')} checked={c.hideNoise} onChange={(v) => setCfg({ hideNoise: v })} />
       <SwitchRow label={tr('settings.showSize')} checked={c.showSize} onChange={(v) => setCfg({ showSize: v })} />
       <SelectRow label={tr('settings.refStyle')} value={c.refStyle} options={refOpts} onChange={(v) => setCfg({ refStyle: v as 'relative' | 'absolute' })} />
+      <div className={C('dshwe-setsec')}>{tr('settings.open')}</div>
+      <SwitchRow label={tr('settings.takeover')} caption={tr('settings.takeover.desc')} checked={c.takeover} onChange={(v) => setCfg({ takeover: v })} />
+      <SwitchRow label={tr('settings.autoRefresh')} caption={tr('settings.autoRefresh.desc')} checked={c.autoRefresh} onChange={(v) => setCfg({ autoRefresh: v })} />
       <div className={C('dshwe-setfoot')}>
         <button type="button" className={C('dshwe-prevbtn')} onClick={resetCfg}>{tr('settings.restore')}</button>
       </div>
@@ -825,7 +1265,6 @@ function Panel(props: {
   // 超大文件(>512KB)才走分页(保内存、保渲染流畅),此时保留上一页/下一页
   // (512KB 约装 25 万字,已覆盖绝大多数文档;上限与 host WHOLE_MAX_BYTES 一致,
   //  更大时 whole 自动回落分页,MD 渲染门限 hasMore!==true 照旧生效)
-  const WHOLE_MAX = 512 * 1024
   const loadPreviewPage = useCallback(async (entry: WsEntry, page: number, keepMode = false): Promise<void> => {
     setPreview((prev) => ({
       entry, loading: true, data: null, error: null, page,
@@ -1571,8 +2010,19 @@ let tr = (k: string, vars?: Record<string, string | number>): string => {
 }
 
 interface SlotsLike {
-  inject(name: string, fn: () => unknown): void
-  register(options: { name: string; id: string; order?: number; label?: string | (() => string) }, component: (props: never) => React.ReactNode): unknown
+  inject(name: string, fn: () => unknown): () => void
+  register(options: { name: string; id?: string; key?: string; order?: number; label?: string | (() => string) }, component: (props: never) => React.ReactNode): unknown
+}
+interface SidebarRightTabsLike {
+  register(definition: {
+    id: string
+    kind: string
+    multiple?: boolean
+    patterns?: readonly string[]
+    priority?: 'extension' | 'builtin' | 'fallback'
+    canOpen?: (address: string) => boolean
+    title: (address: string) => string
+  }): () => void
 }
 interface CtxLike {
   get(name: string): unknown
@@ -1622,6 +2072,15 @@ export function apply(ctx: CtxLike): void {
         const main = rows.find((r) => (((r.retainedBy as { mainView?: number } | undefined)?.mainView) ?? 0) > 0)
         const firstId = snap.ids && snap.ids.length > 0 ? snap.ids[0] : undefined
         const cwd = main?.cwd ?? (firstId !== undefined && snap.byId !== undefined ? snap.byId[firstId]?.cwd : undefined) ?? rows[0]?.cwd ?? null
+        // 顺带把每会话 cwd 灌进表(右栏接管按地址 sessionId 查根;先于 setActiveCwd,订阅它的正文重渲染时已就绪)
+        if (snap.byId) {
+          let cwdsChanged = false
+          for (const [id, row] of Object.entries(snap.byId)) {
+            if (row && typeof row.cwd === 'string' && row.cwd !== '') { if (setSessionCwd(id, row.cwd)) cwdsChanged = true }
+            else if (row) { if (setSessionCwd(id, null)) cwdsChanged = true }
+          }
+          if (cwdsChanged) notifySessionCwds()
+        }
         setActiveCwd(cwd)
         // 只在面板未主动设置根目录时使用 sessions cwd 作为 fallback
         if (activeWorkspaceRoot === null) {
@@ -1774,4 +2233,31 @@ export function apply(ctx: CtxLike): void {
     { name: 'settings.section', id: 'workspace-explorer', order: 30, label: () => tr('settings.nav') },
     () => <div className={C('dshwe-setpage')}><SettingsView /></div>,
   ))
+
+  // ---------- 右栏接管 tab 注册(extension 档,会话里点文件默认走本插件预览) ----------
+  // sidebarRightTabs 由宿主 ui-sidebar-right 提供;用 ctx.inject 动态注入,
+  // 服务就绪时注册、卸载时自动摘除(register 返回 disposer),profile 无此服务时静默跳过。
+  // canOpen 动态读 cfg.takeover:关开关后新打开的文件地址交回内置 fallback 预览,
+  // 已打开的本插件标签不受影响(选型只发生在打开时刻)。
+  ctx.inject(['sidebarRightTabs'], (scope) => {
+    const tabs = (scope as unknown as { sidebarRightTabs?: SidebarRightTabsLike }).sidebarRightTabs
+    if (tabs === undefined) return
+    const disposeTab = tabs.register({
+      id: FILE_TAB_ID,
+      kind: FILE_TAB_KIND,
+      multiple: true,
+      // 与内置 text 同款 pattern(字符类重复含点段,picomatch globstar 会漏);
+      // 档位 extension 压过内置 fallback,pattern 长度相同时仍以档位胜出。
+      patterns: ['dsh-resource://file/[\\s\\S]+'],
+      priority: 'extension',
+      canOpen: (address) => cfg.takeover && parseSessionFileAddress(address) !== undefined,
+      title: (address) => basenameOfAddress(address),
+    })
+    const offBody = slots.inject('sidebar.right.pane.tab', () => slots.register(
+      // keyed 槽位按 key 分发(与内置 text 同形状);id 同步给作兼容双写。
+      { name: 'sidebar.right.pane.tab', key: FILE_TAB_ID, id: FILE_TAB_ID },
+      (props: never) => <FileTabBody {...(props as unknown as TabPropsLike)} />,
+    ))
+    return () => { offBody(); disposeTab() }
+  })
 }
