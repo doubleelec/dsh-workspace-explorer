@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.9] - 2026-12-11
+
+### 改进 Improvement
+
+- **整列展开瞬间先隐藏** — 宿主打开文件时先展开右侧栏再挂我们的正文,整列隐藏改由 MutationObserver 在展开属性变化的瞬间就触发(当前激活标签是我们的文件/review kind 时加标记类),比正文挂载更早一拍,闪烁明显减弱(仍可能瞥见一帧,宿主展开先于选型可达范围) / **Hide the column the moment it expands** — opening a file expands the right-bar column before our body mounts; a MutationObserver now hides the column as soon as the expansion attributes change (when the active tab is one of our file/review kinds), a frame earlier than body mount. The flash is much weaker, though one frame may still slip through since the host expansion precedes anything claim-side can reach.
+
 ## [0.12.8] - 2026-12-11
 
 ### 修复 Fix

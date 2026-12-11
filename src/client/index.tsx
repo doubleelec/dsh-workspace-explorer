@@ -456,6 +456,7 @@ interface TabPropsLike {
 interface SidebarRightLike {
   isExpanded?: () => boolean
   toggleExpanded?: () => void
+  active?: () => { kind?: string } | undefined
 }
 
 let sidebarRightSvc: SidebarRightLike | null = null
@@ -2544,6 +2545,16 @@ export function apply(ctx: CtxLike): void {
     }
     syncStyle()
     document.head.appendChild(style)
+    // Observer 提前隐藏:整列一展开就查当前激活标签,是我们的文件/review kind 时
+    // 立刻加标记类——赶在浏览器绘制前,比正文挂载后的布局回调更早一拍。
+    const observer = new MutationObserver(() => {
+      if (!cfg.takeover) return
+      try {
+        const activeKind = sidebarRightSvc?.active?.()?.kind
+        if (activeKind === FILE_TAB_KIND || activeKind === REVIEW_TAB_KIND) hideSidebarColumn()
+      } catch { /* 无屏幕会话时忽略 */ }
+    })
+    observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['data-rightbar-open', 'data-sidebar-right-open', 'data-rightbar-collapsed'] })
     const offCfg = subscribeCfg(syncStyle)
     const guard = (e: Event): void => {
       if (!cfg.takeover) return
@@ -2554,6 +2565,7 @@ export function apply(ctx: CtxLike): void {
     events.forEach((name) => document.addEventListener(name, guard, true))
     return () => {
       events.forEach((name) => document.removeEventListener(name, guard, true))
+      observer.disconnect()
       offCfg()
       style.remove()
     }
