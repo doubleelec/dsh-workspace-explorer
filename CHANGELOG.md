@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.0] - 2026-12-11
+
+### 修复 Fix
+
+- **接管真正生效** — 0.11.0 的接管注册在 `ctx.inject` 回调内手持 `slots.inject` 返回值,正文没挂进 slot 树,且“已修改文件”点开的是宿主 `changes-review` 标签而非文件地址、天然不走 file 接管;现改为与内置同款 `ctx.effect` 持有 disposer,并在同一正文接管 `changes-review` 地址(文件切换、统一/双列、打开文件本身),开关关闭时两种地址一并交回内置 / **Takeover actually takes effect** — 0.11.0 registered the takeover inside a `ctx.inject` callback holding the `slots.inject` disposer by hand, so the body never entered the slot tree, and “changed files” opens the host's `changes-review` tab rather than a file address; now uses the built-in `ctx.effect` shape for both definition and body, and takes over `changes-review` addresses in the same body (file switching, unified/split, open-the-file-itself); turning the toggle off hands both address kinds back to the built-in.
+
+### 改进 Improvement
+
+- **全屏覆盖输入框** — 最大化时底部不再为输入框预留,弹窗盖到视口底(留 8px 边距);全屏期间打不了字,退出全屏/关闭即恢复 / **Fullscreen covers the composer** — maximized mode no longer reserves space for the input box and extends to the viewport bottom (8px margin); typing is unavailable while fullscreen, exit or close to restore it.
+- **胶囊显示当前分支** — 会话头部胶囊在 Git 仓库内显示「当前分支：xxx」(游离 HEAD 显示短 SHA,非仓库回退原标题),每 3 秒轮询 host 新增的 `/dsh-we/api/branch` 实时跟随切换;纯文件读 `.git/HEAD`,不起 git 子进程 / **Capsule shows the current branch** — in a Git repo the header capsule shows “Branch: xxx” (short SHA when detached, original label otherwise), polling the new host `/dsh-we/api/branch` every 3s to follow switches live; plain `.git/HEAD` file reads, no git subprocess.
+
 ## [0.11.0] - 2026-12-11
 
 ### 新功能 Feature

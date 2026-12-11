@@ -41,3 +41,78 @@ export declare function isAbsoluteFsPath(p: string): boolean;
 export declare function relFromAbs(root: string, abs: string): string | undefined;
 /** 1-based 行号 → 0-based 页号(与 peek 分页 pageSize 对齐)。 */
 export declare function pageForLine(line: number, pageSize: number): number;
+export interface ChangesReviewCoordinates {
+    sessionId: string;
+    seq: number;
+    turn: number;
+}
+/** 解析 changes-review 地址(与宿主 parseChangesReviewAddress 同款语义)。 */
+export declare function parseChangesReviewAddress(address: string): ChangesReviewCoordinates | undefined;
+/** 摘要路由(document-relative,与宿主 changesSummaryUrl 同形)。 */
+export declare function changesSummaryUrl(sessionId: string, seq: number): string;
+/** 单文件对比路由(与宿主 changesDiffUrl 同形)。 */
+export declare function changesDiffUrl(sessionId: string, seq: number, index: number): string;
+/**
+ * 本地版 fileAddressFor(review 正文「打开文件本身」用):
+ * 工作区内相对/绝对路径 → 相对段,工作区外绝对路径保持绝对拼法,仍在 session 域内。
+ */
+export declare function sessionFileAddressLocal(sessionId: string, cwd: string | undefined, path: string): string;
+export interface ChangedFileLike {
+    path: string;
+    display: string;
+    added: number;
+    deleted: number;
+    binary?: true;
+    oversized?: true;
+}
+export interface ChangesSummaryLike {
+    turn: number;
+    files: ChangedFileLike[];
+    total: number;
+    added: number;
+    deleted: number;
+}
+export interface DiffHunkLike {
+    oldStart: number;
+    oldLines: number;
+    newStart: number;
+    newLines: number;
+    lines: string[];
+}
+export type ChangesDiffLike = {
+    kind: 'text';
+    path: string;
+    display: string;
+    before: boolean;
+    after: boolean;
+    hunks: DiffHunkLike[];
+    coarse: boolean;
+} | {
+    kind: 'binary' | 'oversized';
+    path: string;
+    display: string;
+};
+export declare function isChangesSummaryLike(value: unknown): value is ChangesSummaryLike;
+export declare function isChangesDiffLike(value: unknown): value is ChangesDiffLike;
+/** 一个 hunk 的统一视图行(与宿主 hunkRows 同款编号规则)。 */
+export interface DiffRowLike {
+    kind: 'add' | 'del' | 'context';
+    oldNo?: number;
+    newNo?: number;
+    text: string;
+}
+export declare function diffRows(hunk: DiffHunkLike): DiffRowLike[];
+/** 一个 hunk 的双列行:删除段与紧随的 additions 逐行配对。 */
+export interface SplitDiffRowLike {
+    left?: {
+        no: number;
+        text: string;
+        kind: 'del' | 'context';
+    };
+    right?: {
+        no: number;
+        text: string;
+        kind: 'add' | 'context';
+    };
+}
+export declare function splitDiffRows(hunk: DiffHunkLike): SplitDiffRowLike[];

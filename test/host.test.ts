@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildTreeNodes, cfg, lineIndexCache, listDir, readLinesPage, resolveRel, sniffBinary } from '../src/index'
+import { buildTreeNodes, cfg, lineIndexCache, listDir, readGitBranch, readLinesPage, resolveRel, sniffBinary } from '../src/index'
 
 let dir: string
 
@@ -21,6 +21,40 @@ afterEach(async () => {
   cfg.ignore = originalIgnore.slice()
   lineIndexCache.clear()
   await rm(dir, { recursive: true, force: true })
+})
+
+describe('readGitBranch', () => {
+  it('returns branch null without a repo', async () => {
+    await expect(readGitBranch(dir)).resolves.toEqual({ branch: null })
+    await expect(readGitBranch('')).resolves.toEqual({ branch: null })
+  })
+
+  it('reads the current branch from .git/HEAD', async () => {
+    await mkdir(join(dir, '.git'))
+    await writeFile(join(dir, '.git', 'HEAD'), 'ref: refs/heads/feature/x\n')
+    await expect(readGitBranch(dir)).resolves.toEqual({ branch: 'feature/x' })
+  })
+
+  it('walks up from a subdirectory to the repo root', async () => {
+    await mkdir(join(dir, '.git'))
+    await writeFile(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+    await mkdir(join(dir, 'sub', 'deep'), { recursive: true })
+    await expect(readGitBranch(join(dir, 'sub', 'deep'))).resolves.toEqual({ branch: 'main' })
+  })
+
+  it('follows a .git file pointer (worktree/submodule)', async () => {
+    const realGit = join(dir, 'real-gitdir')
+    await mkdir(realGit)
+    await writeFile(join(realGit, 'HEAD'), 'ref: refs/heads/wt-branch\n')
+    await writeFile(join(dir, '.git'), `gitdir: ${realGit}\n`)
+    await expect(readGitBranch(dir)).resolves.toEqual({ branch: 'wt-branch' })
+  })
+
+  it('reports detached HEAD as a short sha', async () => {
+    await mkdir(join(dir, '.git'))
+    await writeFile(join(dir, '.git', 'HEAD'), '0123456789abcdef0123456789abcdef01234567\n')
+    await expect(readGitBranch(dir)).resolves.toEqual({ branch: null, detachedSha: '0123456' })
+  })
 })
 
 describe('resolveRel', () => {

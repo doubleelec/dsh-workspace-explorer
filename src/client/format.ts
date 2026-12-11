@@ -118,3 +118,134 @@ export function pageForLine(line: number, pageSize: number): number {
   const size = pageSize > 0 ? Math.floor(pageSize) : 200
   return Math.floor((Math.floor(line) - 1) / size)
 }
+
+// ---------- 右栏接管:宿主 changes-review 地址与数据(已修改文件点开的是 review 标签而非文件地址)----------
+const CHANGES_REVIEW_PREFIX = 'dsh-resource://changes-review/session/'
+
+export interface ChangesReviewCoordinates { sessionId: string; seq: number; turn: number }
+
+/** 解析 changes-review 地址(与宿主 parseChangesReviewAddress 同款语义)。 */
+export function parseChangesReviewAddress(address: string): ChangesReviewCoordinates | undefined {
+  if (!address.startsWith(CHANGES_REVIEW_PREFIX)) return undefined
+  const parts = address.slice(CHANGES_REVIEW_PREFIX.length).split('/')
+  if (parts.length !== 3) return undefined
+  const [rawId, seqText, turnText] = parts as [string, string, string]
+  if (rawId === '' || !/^\d+$/.test(seqText) || !/^[1-9]\d*$/.test(turnText)) return undefined
+  try {
+    return { sessionId: decodeURIComponent(rawId), seq: Number(seqText), turn: Number(turnText) }
+  } catch {
+    return undefined
+  }
+}
+
+/** 摘要路由(document-relative,与宿主 changesSummaryUrl 同形)。 */
+export function changesSummaryUrl(sessionId: string, seq: number): string {
+  return `api/changes.summary?${new URLSearchParams({ sessionId, seq: String(seq) }).toString()}`
+}
+
+/** 单文件对比路由(与宿主 changesDiffUrl 同形)。 */
+export function changesDiffUrl(sessionId: string, seq: number, index: number): string {
+  return `api/changes.diff?${new URLSearchParams({ sessionId, seq: String(seq), index: String(index) }).toString()}`
+}
+
+/** 逐段编码(保留盘符冒号),与宿主 sessionFileAddress 同款。 */
+function encodeAddressPath(path: string): string {
+  return path.split('/').map((seg) => encodeURIComponent(seg).replace(/%3A/gi, ':')).join('/')
+}
+
+/**
+ * 本地版 fileAddressFor(review 正文「打开文件本身」用):
+ * 工作区内相对/绝对路径 → 相对段,工作区外绝对路径保持绝对拼法,仍在 session 域内。
+ */
+export function sessionFileAddressLocal(sessionId: string, cwd: string | undefined, path: string): string {
+  const normalized = path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+  const rel = isAbsoluteFsPath(normalized) && cwd ? relFromAbs(cwd, normalized) : undefined
+  const inner = isAbsoluteFsPath(normalized) ? (rel !== undefined && rel !== '' ? rel : normalized) : normalized
+  return `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${encodeAddressPath(inner)}`
+}
+
+export interface ChangedFileLike {
+  path: string; display: string; added: number; deleted: number; binary?: true; oversized?: true
+}
+export interface ChangesSummaryLike {
+  turn: number; files: ChangedFileLike[]; total: number; added: number; deleted: number
+}
+export interface DiffHunkLike { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }
+export type ChangesDiffLike =
+  | { kind: 'text'; path: string; display: string; before: boolean; after: boolean; hunks: DiffHunkLike[]; coarse: boolean }
+  | { kind: 'binary' | 'oversized'; path: string; display: string }
+
+function isRecordLike(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function isChangesSummaryLike(value: unknown): value is ChangesSummaryLike {
+  if (!isRecordLike(value)) return false
+  const { turn, files, total, added, deleted } = value
+  return Number.isSafeInteger(turn) && (turn as number) >= 1
+    && Number.isSafeInteger(total) && Number.isSafeInteger(added) && Number.isSafeInteger(deleted)
+    && Array.isArray(files) && files.every((f) => isRecordLike(f)
+      && typeof f.path === 'string' && f.path.length > 0
+      && typeof f.display === 'string' && f.display.length > 0
+      && Number.isSafeInteger(f.added) && Number.isSafeInteger(f.deleted)
+      && (f.binary === undefined || f.binary === true)
+      && (f.oversized === undefined || f.oversized === true))
+}
+
+export function isChangesDiffLike(value: unknown): value is ChangesDiffLike {
+  if (!isRecordLike(value)) return false
+  const { kind, path, display } = value
+  if (typeof path !== 'string' || path.length === 0 || typeof display !== 'string' || display.length === 0) return false
+  if (kind === 'binary' || kind === 'oversized') return true
+  if (kind !== 'text') return false
+  const { before, after, hunks, coarse } = value
+  return typeof before === 'boolean' && typeof after === 'boolean' && typeof coarse === 'boolean'
+    && Array.isArray(hunks) && hunks.every((h) => isRecordLike(h)
+      && [h.oldStart, h.oldLines, h.newStart, h.newLines].every((n) => Number.isSafeInteger(n) && (n as number) >= 0)
+      && Array.isArray(h.lines) && h.lines.every((line) => typeof line === 'string' && /^[+ -]/.test(line)))
+}
+
+/** 一个 hunk 的统一视图行(与宿主 hunkRows 同款编号规则)。 */
+export interface DiffRowLike { kind: 'add' | 'del' | 'context'; oldNo?: number; newNo?: number; text: string }
+export function diffRows(hunk: DiffHunkLike): DiffRowLike[] {
+  let oldNo = hunk.oldStart
+  let newNo = hunk.newStart
+  return hunk.lines.map((line) => {
+    const text = line.slice(1)
+    switch (line[0]) {
+      case '+': return { kind: 'add', newNo: newNo++, text }
+      case '-': return { kind: 'del', oldNo: oldNo++, text }
+      default: return { kind: 'context', oldNo: oldNo++, newNo: newNo++, text }
+    }
+  })
+}
+
+/** 一个 hunk 的双列行:删除段与紧随的 additions 逐行配对。 */
+export interface SplitDiffRowLike {
+  left?: { no: number; text: string; kind: 'del' | 'context' }
+  right?: { no: number; text: string; kind: 'add' | 'context' }
+}
+export function splitDiffRows(hunk: DiffHunkLike): SplitDiffRowLike[] {
+  const rows: SplitDiffRowLike[] = []
+  let dels: NonNullable<SplitDiffRowLike['left']>[] = []
+  let adds: NonNullable<SplitDiffRowLike['right']>[] = []
+  const flush = (): void => {
+    for (let at = 0; at < Math.max(dels.length, adds.length); at += 1) {
+      const left = dels[at]
+      const right = adds[at]
+      rows.push({ ...(left === undefined ? {} : { left }), ...(right === undefined ? {} : { right }) })
+    }
+    dels = []
+    adds = []
+  }
+  for (const row of diffRows(hunk)) {
+    if (row.kind === 'del') dels.push({ no: row.oldNo as number, text: row.text, kind: 'del' })
+    else if (row.kind === 'add') adds.push({ no: row.newNo as number, text: row.text, kind: 'add' })
+    else {
+      flush()
+      rows.push({ left: { no: row.oldNo as number, text: row.text, kind: 'context' }, right: { no: row.newNo as number, text: row.text, kind: 'context' } })
+    }
+  }
+  flush()
+  return rows
+}

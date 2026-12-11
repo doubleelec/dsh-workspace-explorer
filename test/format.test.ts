@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basename, basenameOfAddress, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, normPath, pageForLine, parseSessionFileAddress, relFromAbs } from '../src/client/format'
+import { basename, basenameOfAddress, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, normPath, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, splitDiffRows } from '../src/client/format'
 
 describe('fmtSize', () => {
   it('renders bytes under 1KB', () => {
@@ -179,6 +179,73 @@ describe('pageForLine', () => {
   it('defaults the page size when it is not positive', () => {
     expect(pageForLine(201, 0)).toBe(1)
     expect(pageForLine(201, -1)).toBe(1)
+  })
+})
+
+describe('parseChangesReviewAddress', () => {
+  it('parses a review address', () => {
+    expect(parseChangesReviewAddress('dsh-resource://changes-review/session/s1/42/3')).toEqual({ sessionId: 's1', seq: 42, turn: 3 })
+  })
+
+  it('rejects malformed review addresses', () => {
+    expect(parseChangesReviewAddress('dsh-resource://changes-review/session/s1/42')).toBeUndefined()
+    expect(parseChangesReviewAddress('dsh-resource://changes-review/session/s1/x/3')).toBeUndefined()
+    expect(parseChangesReviewAddress('dsh-resource://changes-review/session/s1/42/0')).toBeUndefined()
+    expect(parseChangesReviewAddress('dsh-resource://file/session/s1/a.ts')).toBeUndefined()
+  })
+})
+
+describe('changesSummaryUrl / changesDiffUrl', () => {
+  it('builds document-relative routes', () => {
+    expect(changesSummaryUrl('s 1', 42)).toBe('api/changes.summary?sessionId=s+1&seq=42')
+    expect(changesDiffUrl('s1', 42, 2)).toBe('api/changes.diff?sessionId=s1&seq=42&index=2')
+  })
+})
+
+describe('sessionFileAddressLocal', () => {
+  it('keeps workspace-relative paths relative', () => {
+    expect(sessionFileAddressLocal('s1', 'D:/Ws', 'src/a.ts')).toBe('dsh-resource://file/session/s1/src/a.ts')
+  })
+
+  it('relativizes absolute paths inside the workspace', () => {
+    expect(sessionFileAddressLocal('s1', 'D:/Ws', 'D:/Ws/src/a.ts')).toBe('dsh-resource://file/session/s1/src/a.ts')
+  })
+
+  it('keeps outside absolute paths absolute (drive colon preserved)', () => {
+    expect(sessionFileAddressLocal('s1', 'D:/Ws', 'C:/Other/a.ts')).toBe('dsh-resource://file/session/s1/C:/Other/a.ts')
+  })
+})
+
+describe('isChangesSummaryLike / isChangesDiffLike', () => {
+  it('accepts well-formed payloads', () => {
+    expect(isChangesSummaryLike({ turn: 3, files: [{ path: 'a.ts', display: 'a.ts', added: 1, deleted: 0 }], total: 1, added: 1, deleted: 0 })).toBe(true)
+    expect(isChangesDiffLike({ kind: 'text', path: 'a.ts', display: 'a.ts', before: true, after: true, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [' x'] }], coarse: false })).toBe(true)
+    expect(isChangesDiffLike({ kind: 'binary', path: 'a.png', display: 'a.png' })).toBe(true)
+  })
+
+  it('rejects malformed payloads', () => {
+    expect(isChangesSummaryLike({ turn: 0, files: [], total: 0, added: 0, deleted: 0 })).toBe(false)
+    expect(isChangesSummaryLike(null)).toBe(false)
+    expect(isChangesDiffLike({ kind: 'text', path: 'a.ts', display: 'a.ts', before: true, after: true, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['x'] }], coarse: false })).toBe(false)
+  })
+})
+
+describe('diffRows / splitDiffRows', () => {
+  const hunk = { oldStart: 10, oldLines: 3, newStart: 20, newLines: 3, lines: [' ctx', '-old', '+new'] }
+
+  it('numbers unified rows like the host', () => {
+    expect(diffRows(hunk)).toEqual([
+      { kind: 'context', oldNo: 10, newNo: 20, text: 'ctx' },
+      { kind: 'del', oldNo: 11, text: 'old' },
+      { kind: 'add', newNo: 21, text: 'new' },
+    ])
+  })
+
+  it('pairs deletions with following additions in split view', () => {
+    expect(splitDiffRows(hunk)).toEqual([
+      { left: { no: 10, text: 'ctx', kind: 'context' }, right: { no: 20, text: 'ctx', kind: 'context' } },
+      { left: { no: 11, text: 'old', kind: 'del' }, right: { no: 21, text: 'new', kind: 'add' } },
+    ])
   })
 })
 

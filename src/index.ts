@@ -1,18 +1,19 @@
 /**
  * dsh-workspace-explorer — Host 半区(原生包)
  *
- * 通过 webServer 注册 /dsh-we/api/* JSON 路由(list/peek/tree/config),供浏览器客户端调用。
+ * 通过 webServer 注册 /dsh-we/api/* JSON 路由(list/peek/tree/config/branch),供浏览器客户端调用。
  * - list : 列一个目录层级(懒加载)
  * - peek : 按行分页读取文本文件(offset/limit),whole 整读(预览 ≤512KB);
  *   「插入内容」复用 whole 分支,客户端另限 32KB 防刷屏
  * - tree : 递归生成目录树节点(限深/限条目),供目录拖拽与多选批量插入
+ * - branch: 当前工作区的 Git 分支(读 .git/HEAD,无仓库回 branch:null)
  * - config: 运行期配置(噪声目录 / 最大条目 / 预览行数)
  *
  * 安全边界:list/peek/tree 全部以「工作区根目录 + 相对路径」寻址,服务端校验 rel
  * 不含 ''/./.. 段,任何文件读写都被约束在工作区根目录内,杜绝任意路径读取。
  */
 import { open, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { Context } from 'cordis'
 
 /** 请求面(结构子集:URL/method/headers + 异步 body 迭代)。 */
@@ -216,6 +217,38 @@ export async function sniffBinary(abs: string, size: number): Promise<boolean> {
   return probe.includes(0)
 }
 
+/**
+ * @internal 读工作区当前 Git 分支:自 root 向上找 .git(目录本身或文件 gitdir 指针),
+ * 读 HEAD 的 ref;detached 返回短 SHA。无仓库返回 branch:null。
+ * 纯文件读,不起 git 子进程(沙箱内 git/ssh 起不来,且分支名不值得子进程开销)。
+ */
+export async function readGitBranch(root: string): Promise<{ branch: string | null; detachedSha?: string }> {
+  if (root === '') return { branch: null }
+  let dir = root.replace(/\/+$/, '')
+  for (let depth = 0; depth < 12 && dir !== ''; depth++) {
+    const dot = join(dir, '.git')
+    try {
+      const st = await stat(dot)
+      let gitDir = dot
+      if (!st.isDirectory()) {
+        const ptr = (await readFile(dot, 'utf-8')).trim()
+        const m = /^gitdir:\s*(.+)$/.exec(ptr)
+        if (!m) return { branch: null }
+        gitDir = m[1].startsWith('/') || /^[A-Za-z]:[/\\]/.test(m[1]) ? m[1] : join(dir, m[1])
+      }
+      const head = (await readFile(join(gitDir, 'HEAD'), 'utf-8')).trim()
+      const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head)
+      if (ref) return { branch: ref[1] }
+      if (/^[0-9a-f]{7,40}$/i.test(head)) return { branch: null, detachedSha: head.slice(0, 7) }
+      return { branch: null }
+    } catch { /* 本层没有 .git,继续向上 */ }
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return { branch: null }
+}
+
 /** @internal 递归收集目录树节点(树根相对 rel 从 '' 开始;受深度/条目预算限制)。 */
 export async function buildTreeNodes(
   abs: string, rel: string, depth: number, budget: { remaining: number },
@@ -335,6 +368,20 @@ export default {
             await writeFile(abs, content, 'utf-8')
             const info = await stat(abs)
             return writeJson(res, { ok: true, size: info.size })
+          } catch (err) {
+            return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+      {
+        kind: 'exact',
+        path: '/dsh-we/api/branch',
+        handler: async (req, res) => {
+          const body = await readJsonBody(req)
+          const root = String(body.root ?? '')
+          try {
+            const info = await readGitBranch(root)
+            return writeJson(res, { ok: true, branch: info.branch, detachedSha: info.detachedSha ?? null })
           } catch (err) {
             return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
           }
