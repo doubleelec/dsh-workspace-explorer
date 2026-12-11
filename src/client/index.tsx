@@ -6,7 +6,7 @@
  * 通过 /dsh-we/api/* JSON 路由调用 Host(list / peek / config)。
  * 浏览器 bundle(src/client/index.tsx → lib/client.js,__ModuleLoader__ 格式)。
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
@@ -460,7 +460,7 @@ interface SidebarRightLike {
 
 let sidebarRightSvc: SidebarRightLike | null = null
 
-/** 转交后关掉右侧栏本标签;标签刚 mint 尚未进 layout 时 closeIn 会落空,故下一帧再试一次。 */
+/** 转交后关掉右侧栏本标签;正文在布局阶段(绘制前)调用时标签尚未进 layout、closeIn 会落空,故下一帧再试一次。 */
 const closeTabAfterHandoff = (close: (() => void) | undefined): void => {
   close?.()
   window.setTimeout(() => { close?.() }, 120)
@@ -617,7 +617,9 @@ function FileTabBody(props: TabPropsLike) {
   // 保留本正文兜底渲染,不让点击落空。行号页由转交请求决定起始页(loadPreviewPage
   // 当前只支持从第 0 页打开,行号参数暂只在正文兜底路径生效)。
   const handedOffRef = useRef('')
-  useEffect(() => {
+  // 布局阶段转交:在浏览器绘制出右侧栏标签之前就请求转交、关标签并收起整列,
+  // 用户看不到侧边栏弹出(标签在宿主选型时必然先创建,此处赶在首帧绘制前关掉)。
+  useLayoutEffect(() => {
     if (!('root' in target)) return
     const handoffKey = `${target.root}\n${target.rel}\n${revision}\n${lineParam ?? ''}`
     if (handedOffRef.current === handoffKey) return
@@ -954,7 +956,8 @@ function ReviewTabBody(props: {
   // 对比页。单文件自动打开归一到同一转交(不再经 openResource 开右侧栏标签)。
   // 二进制/超大/工作区外文件无法在弹窗预览页显示,保留对比页兜底。
   const handedOffRef = useRef('')
-  useEffect(() => {
+  // 同 FileTabBody:布局阶段转交,赶在首帧绘制前关掉 review 标签并收起整列。
+  useLayoutEffect(() => {
     if (summary === null) return
     if (navIndex === undefined && files.length !== 1) return
     const target = navIndex !== undefined ? files[navIndex] : files[0]

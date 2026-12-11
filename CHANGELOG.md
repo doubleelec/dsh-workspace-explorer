@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.7] - 2026-12-11
+
+### 改进 Improvement
+
+- **侧边栏不再闪弹** — 转交关闭从绘制后改为布局阶段执行:正文挂载时浏览器尚未绘制右侧栏标签,就已发出转交、关标签并收起整列,用户看不到侧边栏弹出又收起的闪烁;下一帧重试关闭保留为兜底 / **No visible sidebar pop** — the handoff close now runs in the layout phase: when the body mounts, the browser has not painted the sidebar tab yet, so the handoff, tab close, and column collapse all land before the first frame; the next-frame retry remains as a fallback.
+
 ## [0.12.6] - 2026-12-11
 
 ### 改进 Improvement
