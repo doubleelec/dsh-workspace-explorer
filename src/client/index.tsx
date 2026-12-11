@@ -460,10 +460,10 @@ interface SidebarRightLike {
 
 let sidebarRightSvc: SidebarRightLike | null = null
 
-/** 转交后关掉右侧栏本标签;正文在布局阶段(绘制前)调用时标签尚未进 layout、closeIn 会落空,故下一帧再试一次。 */
+/** 转交后关掉右侧栏本标签;正文在布局阶段(绘制前)调用时标签尚未进 layout、closeIn 会落空,故下一帧再试一次;关闭后恢复整列可见性。 */
 const closeTabAfterHandoff = (close: (() => void) | undefined): void => {
   close?.()
-  window.setTimeout(() => { close?.() }, 120)
+  window.setTimeout(() => { close?.(); showSidebarColumn() }, 320)
 }
 
 /** 若右侧栏还展开着则收起整列(用户诉求:进小窗时右侧栏别打开)。 */
@@ -471,6 +471,16 @@ const collapseSidebarIfExpanded = (): void => {
   try {
     if (sidebarRightSvc?.isExpanded?.() === true) sidebarRightSvc.toggleExpanded?.()
   } catch { /* 无屏幕会话时忽略 */ }
+}
+
+// 转交前隐藏右侧栏整列:宿主在正文挂载前就展开了列,直接删 data 属性会被
+// React 下一渲染覆盖,故改用标记类 + 全局式样(同悬停对比抑制的式样块管理),
+// 标签关掉后移除标记恢复。仅隐藏视觉,不改布局状态。
+const hideSidebarColumn = (): void => {
+  document.documentElement.classList.add('dshwe-takeover-hide-sidebar')
+}
+const showSidebarColumn = (): void => {
+  document.documentElement.classList.remove('dshwe-takeover-hide-sidebar')
 }
 
 /** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
@@ -624,6 +634,7 @@ function FileTabBody(props: TabPropsLike) {
     const handoffKey = `${target.root}\n${target.rel}\n${revision}\n${lineParam ?? ''}`
     if (handedOffRef.current === handoffKey) return
     handedOffRef.current = handoffKey
+    hideSidebarColumn()
     requestPreviewOpen(target.root, target.rel, basename(target.rel), null)
     setOpen(true)
     closeTabAfterHandoff(tabActions?.close)
@@ -968,6 +979,7 @@ function ReviewTabBody(props: {
     const rel = changedFileRelLocal(cwd, target.path)
     if (!cwd || rel === undefined) return
     handedOffRef.current = handoffKey
+    hideSidebarColumn()
     requestPreviewOpen(cwd, rel, basename(target.path), null)
     setOpen(true)
     closeTabAfterHandoff(tabActions?.close)
@@ -999,6 +1011,7 @@ function ReviewTabBody(props: {
     const cwd = getSessionCwd(activeSessionId) ?? undefined
     const rel = changedFileRelLocal(cwd, file.path)
     if (cwd && rel !== undefined) {
+      hideSidebarColumn()
       requestPreviewOpen(cwd, rel, basename(file.path), null)
       setOpen(true)
       closeTabAfterHandoff(tabActions?.close)
@@ -2524,8 +2537,11 @@ export function apply(ctx: CtxLike): void {
   ctx.effect(() => {
     const style = document.createElement('style')
     style.setAttribute('data-dshwe-takeover-hover-suppress', '')
-    style.textContent = '[data-changes-hover-preview]{display:none!important}'
-    const syncStyle = (): void => { style.disabled = !cfg.takeover }
+    style.textContent = '[data-changes-hover-preview]{display:none!important}html.dshwe-takeover-hide-sidebar [data-rightbar-col]{display:none!important}'
+    const syncStyle = (): void => {
+      style.disabled = !cfg.takeover
+      if (!cfg.takeover) showSidebarColumn()
+    }
     syncStyle()
     document.head.appendChild(style)
     const offCfg = subscribeCfg(syncStyle)

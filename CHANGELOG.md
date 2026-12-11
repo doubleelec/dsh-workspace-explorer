@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.8] - 2026-12-11
+
+### 修复 Fix
+
+- **转交时右侧栏整列先隐藏** — 宿主在正文挂载前就展开整列并可能已绘制一帧,布局阶段关标签压不住闪烁;现转交一开始先用标记类隐藏右侧栏整列(`[data-rightbar-col]`),标签关闭后再恢复,配合已有的关标签与整列收起 / **Hide the whole sidebar column during handoff** — the host expands the column before our body mounts and may paint a frame, so a layout-phase close still flashes; the handoff now hides the right-bar column up front (marker class on `<html>` + the existing suppression stylesheet), restores it after the tab close, and keeps the close + collapse as the state-level cleanup.
+
 ## [0.12.7] - 2026-12-11
 
 ### 改进 Improvement
