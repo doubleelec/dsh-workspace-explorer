@@ -26,7 +26,9 @@ npm run build
 
 # 2) refresh 3090 — changes appear instantly (symlink, no reinstall, no restart)
 
-# 3) after testing, ship to prod (one elevation, no npm publish needed)
+# 3) after testing on 3090, ship to prod (one elevation, no npm publish needed;
+#    the script's preflight gate runs first and refuses on dependency/profile
+#    version mismatches — see "One-elevation prod install" step 0)
 powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 
 # 4) refresh 3080 — done (restart `dsh web` only if the panel is missing)
@@ -41,6 +43,14 @@ manually install into it — half-baked edits never leak into prod.
 web profile (3080). Run it in an elevated PowerShell; everything needing
 elevation happens inside that single session:
 
+0. **Preflight gate** (runs first, fail-closed): every `@deepseek-ai/*` range
+   declared in `package.json` must be satisfied by the installed runtime,
+   and the web profile root must hold no hoisted `@deepseek-ai/*` copy at a
+   differing version. A mismatch (e.g. a hoisted `dsh-tools` 0.1.1 shadowing
+   the runtime's 0.2.2) makes DSH refuse startup, so the script aborts
+   before touching 3080. `-PreflightOnly` runs just this gate. It also warns
+   when the 3090 dev copy differs from the repo (stale test) — but it cannot
+   prove you tested on 3090; that step stays yours.
 1. `npm run build` (skip with `-SkipBuild`)
 2. `dsh plugin --profile web add -w "file://<repo>"` + `dsh plugin --profile web install`
    (a real copy, not a symlink — dev churn stays out of prod)
