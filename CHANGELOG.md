@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.6] - 2026-12-11
+
+### 改进 Improvement
+
+- **接管时不再弹悬停对比** — 接管开关打开时,宿主「已编辑文件」卡片的悬停对比(HoverCard,500ms)被捕获阶段拦截并隐藏,鼠标划过文件行不再弹出对比干扰;点击打开文件本身的转交流程不受影响,关闭开关即恢复宿主行为 / **No hover comparison while takeover is on** — with the takeover toggle on, the host changed-files card's hover comparison (HoverCard, 500ms) is intercepted in the capture phase and hidden, so sweeping across file rows no longer pops a comparison; click-to-preview handoff is unaffected and turning the toggle off restores host behavior.
+
 ## [0.12.5] - 2026-12-11
 
 ### 修复 Fix

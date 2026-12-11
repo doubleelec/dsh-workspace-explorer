@@ -2515,6 +2515,31 @@ export function apply(ctx: CtxLike): void {
     () => <div className={C('dshwe-setpage')}><SettingsView /></div>,
   ))
 
+  // 接管开启时抑制宿主「已编辑文件」卡片的悬停对比(HoverCard):
+  // 捕获阶段拦锚点上的进入事件防它打开 + 全局式样兜底隐藏其内容根节点。
+  // 只在 cfg.takeover 为真时生效(开关关闭即恢复宿主行为),不拦截 click。
+  ctx.effect(() => {
+    const style = document.createElement('style')
+    style.setAttribute('data-dshwe-takeover-hover-suppress', '')
+    style.textContent = '[data-changes-hover-preview]{display:none!important}'
+    const syncStyle = (): void => { style.disabled = !cfg.takeover }
+    syncStyle()
+    document.head.appendChild(style)
+    const offCfg = subscribeCfg(syncStyle)
+    const guard = (e: Event): void => {
+      if (!cfg.takeover) return
+      const t = e.target
+      if (t instanceof Element && t.closest('[data-changed-files]') !== null) e.stopPropagation()
+    }
+    const events = ['pointerover', 'mouseover', 'focusin'] as const
+    events.forEach((name) => document.addEventListener(name, guard, true))
+    return () => {
+      events.forEach((name) => document.removeEventListener(name, guard, true))
+      offCfg()
+      style.remove()
+    }
+  })
+
   // ---------- 右栏接管 tab 注册(extension 档,会话里点文件经选型转交弹窗预览页) ----------
   // sidebarRightTabs 由宿主 ui-sidebar-right 提供;走静态注入(文件顶部 inject 数组
   // + package.json 的 dsh.client.inject 提供方行声明),服务未就绪时 apply 根本不
