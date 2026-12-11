@@ -164,6 +164,18 @@ export function sessionFileAddressLocal(sessionId: string, cwd: string | undefin
   return `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${encodeAddressPath(inner)}`
 }
 
+/** 已改文件路径 → 工作区相对路径(转交弹窗预览页用);工作区外/越界返回 undefined。 */
+export function changedFileRelLocal(cwd: string | undefined, path: string): string | undefined {
+  const normalized = path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+  if (normalized === '' || normalized === '..' || normalized.startsWith('../')) return undefined
+  if (isAbsoluteFsPath(normalized)) {
+    if (!cwd) return undefined
+    const rel = relFromAbs(cwd, normalized)
+    return rel !== undefined && rel !== '' ? rel : undefined
+  }
+  return normalized
+}
+
 export interface ChangedFileLike {
   path: string; display: string; added: number; deleted: number; binary?: true; oversized?: true
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.4] - 2026-12-11
+
+### 修复 Fix
+
+- **已修改文件直达弹窗预览页** — 点「已编辑 N 个文件」里的具体文件时,宿主以 `params.index` 命中该文件打开 review 标签;此前只有单文件才跳到文件本身,多文件停在对比页看起来仍像没接管,且「打开文件本身」走 `openResource` 又开了右侧栏标签。现 index 命中(或单文件)时直接转交弹窗「预览」页并关闭 review 标签,二进制/超大/工作区外文件保留对比页兜底 / **Changed files land in the popup Preview tab** — clicking a specific file under "edited N files" reaches the review tab with `params.index`; previously only single-file turns jumped to the file itself (multi-file stayed on the comparison, looking unclaimed) and "open the file itself" went through `openResource` into yet another sidebar tab. Now an index hit (or a single-file turn) hands the file to the popup Preview tab and closes the review tab; binary/oversized/outside-workspace files keep the comparison fallback.
+
 ## [0.12.3] - 2026-12-11
 
 ### 改进 Improvement

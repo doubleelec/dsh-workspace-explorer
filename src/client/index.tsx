@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
-import { basename, basenameOfAddress, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, visibleEntries } from './format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, visibleEntries } from './format'
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
@@ -881,7 +881,7 @@ function ReviewTabBody(props: {
   navParams?: { index?: number }
   revision: number
   sessionId?: string
-  tabActions?: { bindCommands?: (c: { refresh?: () => void }) => unknown; openResource?: (address: string, options?: { params?: { line?: number } }) => void }
+  tabActions?: { bindCommands?: (c: { refresh?: () => void }) => unknown; openResource?: (address: string, options?: { params?: { line?: number } }) => void; close?: () => void }
 }) {
   const { coords, sessionId, tabActions } = props
   const activeSessionId = sessionId ?? coords.sessionId
@@ -928,15 +928,27 @@ function ReviewTabBody(props: {
   const summary = st.summary
   const files = summary?.files ?? []
   const file: ChangedFileLike | undefined = files[st.index]
-  const autoOpenedRef = useRef<string>('')
+  // 点击具体已改文件时命中转交:宿主以 params.index 指定文件,摘要就绪后把该
+  // 文件送进弹窗「预览」页并关掉本 review 标签;无 index(点标题看全部)时保留
+  // 对比页。单文件自动打开归一到同一转交(不再经 openResource 开右侧栏标签)。
+  // 二进制/超大/工作区外文件无法在弹窗预览页显示,保留对比页兜底。
+  const handedOffRef = useRef('')
   useEffect(() => {
-    if (summary === null || files.length !== 1) return
-    const key = `${coords.sessionId}/${coords.seq}`
-    if (autoOpenedRef.current === key) return
-    autoOpenedRef.current = key
-    if (file !== undefined && file.binary !== true && file.oversized !== true) openFileItself()
+    if (summary === null) return
+    if (navIndex === undefined && files.length !== 1) return
+    const target = navIndex !== undefined ? files[navIndex] : files[0]
+    if (target === undefined || target.binary === true || target.oversized === true) return
+    const handoffKey = `${coords.sessionId}/${coords.seq}/${navIndex ?? 'single'}`
+    if (handedOffRef.current === handoffKey) return
+    const cwd = getSessionCwd(activeSessionId) ?? undefined
+    const rel = changedFileRelLocal(cwd, target.path)
+    if (!cwd || rel === undefined) return
+    handedOffRef.current = handoffKey
+    requestPreviewOpen(cwd, rel, basename(target.path), null)
+    setOpen(true)
+    tabActions?.close?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files.length, coords.sessionId, coords.seq])
+  }, [summary, navIndex, files.length, coords.sessionId, coords.seq])
   const counts = (f: ChangedFileLike): string => f.binary === true ? tr('review.binary') : f.oversized === true ? tr('review.oversized') : `${tr('review.added', { n: f.added })} ${tr('review.deletedLines', { n: f.deleted })}`
 
   const body = ((): React.ReactNode => {
@@ -960,6 +972,13 @@ function ReviewTabBody(props: {
   const openFileItself = (): void => {
     if (file === undefined) return
     const cwd = getSessionCwd(activeSessionId) ?? undefined
+    const rel = changedFileRelLocal(cwd, file.path)
+    if (cwd && rel !== undefined) {
+      requestPreviewOpen(cwd, rel, basename(file.path), null)
+      setOpen(true)
+      tabActions?.close?.()
+      return
+    }
     const addr = sessionFileAddressLocal(activeSessionId, cwd, file.path)
     if (tabActions?.openResource) tabActions.openResource(addr)
     else console.warn('[dsh-workspace-explorer] review openFile: no tabActions.openResource')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basename, basenameOfAddress, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, normPath, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, splitDiffRows } from '../src/client/format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, normPath, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, splitDiffRows } from '../src/client/format'
 
 describe('fmtSize', () => {
   it('renders bytes under 1KB', () => {
@@ -213,6 +213,24 @@ describe('sessionFileAddressLocal', () => {
 
   it('keeps outside absolute paths absolute (drive colon preserved)', () => {
     expect(sessionFileAddressLocal('s1', 'D:/Ws', 'C:/Other/a.ts')).toBe('dsh-resource://file/session/s1/C:/Other/a.ts')
+  })
+})
+
+describe('changedFileRelLocal', () => {
+  it('keeps workspace-relative paths', () => {
+    expect(changedFileRelLocal('D:/Ws', 'src/a.ts')).toBe('src/a.ts')
+    expect(changedFileRelLocal('D:/Ws', './src/a.ts')).toBe('src/a.ts')
+  })
+
+  it('relativizes absolute paths inside the workspace', () => {
+    expect(changedFileRelLocal('D:/Ws', 'D:/Ws/src/a.ts')).toBe('src/a.ts')
+  })
+
+  it('rejects outside absolute paths, escaping relatives, and missing cwd', () => {
+    expect(changedFileRelLocal('D:/Ws', 'C:/Other/a.ts')).toBe(undefined)
+    expect(changedFileRelLocal('D:/Ws', '../a.ts')).toBe(undefined)
+    expect(changedFileRelLocal(undefined, 'D:/Ws/src/a.ts')).toBe(undefined)
+    expect(changedFileRelLocal('D:/Ws', 'D:/Ws')).toBe(undefined)
   })
 })
 

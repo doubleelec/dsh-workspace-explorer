@@ -57,6 +57,8 @@ export declare function changesDiffUrl(sessionId: string, seq: number, index: nu
  * 工作区内相对/绝对路径 → 相对段,工作区外绝对路径保持绝对拼法,仍在 session 域内。
  */
 export declare function sessionFileAddressLocal(sessionId: string, cwd: string | undefined, path: string): string;
+/** 已改文件路径 → 工作区相对路径(转交弹窗预览页用);工作区外/越界返回 undefined。 */
+export declare function changedFileRelLocal(cwd: string | undefined, path: string): string | undefined;
 export interface ChangedFileLike {
     path: string;
     display: string;
