@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.5] - 2026-12-11
+
+### 修复 Fix
+
+- **转交后真正关掉右侧栏** — 右侧栏标签刚 mint 时立即调 `close()` 会落空(标签尚未进 layout,宿主 `closeIn` 直接返回),此前表现为文件进了弹窗预览页但右侧栏标签还留着;现转交后下一帧重试关闭一次,并经 `sidebarRight` 服务在整列还展开时收起整列 / **Actually close the sidebar tab after handoff** — calling `close()` the moment the sidebar tab is minted missed (the tab is not in the layout yet, so the host's `closeIn` returned silently), leaving the sidebar tab behind after the file landed in the popup Preview tab; the handoff now retries the close on the next frame and collapses the whole column via the `sidebarRight` service when it is still expanded.
+
 ## [0.12.4] - 2026-12-11
 
 ### 修复 Fix

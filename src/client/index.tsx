@@ -453,6 +453,26 @@ interface TabPropsLike {
   sessionId?: string
 }
 
+interface SidebarRightLike {
+  isExpanded?: () => boolean
+  toggleExpanded?: () => void
+}
+
+let sidebarRightSvc: SidebarRightLike | null = null
+
+/** 转交后关掉右侧栏本标签;标签刚 mint 尚未进 layout 时 closeIn 会落空,故下一帧再试一次。 */
+const closeTabAfterHandoff = (close: (() => void) | undefined): void => {
+  close?.()
+  window.setTimeout(() => { close?.() }, 120)
+}
+
+/** 若右侧栏还展开着则收起整列(用户诉求:进小窗时右侧栏别打开)。 */
+const collapseSidebarIfExpanded = (): void => {
+  try {
+    if (sidebarRightSvc?.isExpanded?.() === true) sidebarRightSvc.toggleExpanded?.()
+  } catch { /* 无屏幕会话时忽略 */ }
+}
+
 /** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
 function useCwdVersion(): number {
   const [v, setV] = useState(0)
@@ -604,7 +624,8 @@ function FileTabBody(props: TabPropsLike) {
     handedOffRef.current = handoffKey
     requestPreviewOpen(target.root, target.rel, basename(target.rel), null)
     setOpen(true)
-    tabActions?.close?.()
+    closeTabAfterHandoff(tabActions?.close)
+    collapseSidebarIfExpanded()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey, revision, lineParam])
 
@@ -946,7 +967,8 @@ function ReviewTabBody(props: {
     handedOffRef.current = handoffKey
     requestPreviewOpen(cwd, rel, basename(target.path), null)
     setOpen(true)
-    tabActions?.close?.()
+    closeTabAfterHandoff(tabActions?.close)
+    collapseSidebarIfExpanded()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary, navIndex, files.length, coords.sessionId, coords.seq])
   const counts = (f: ChangedFileLike): string => f.binary === true ? tr('review.binary') : f.oversized === true ? tr('review.oversized') : `${tr('review.added', { n: f.added })} ${tr('review.deletedLines', { n: f.deleted })}`
@@ -976,7 +998,8 @@ function ReviewTabBody(props: {
     if (cwd && rel !== undefined) {
       requestPreviewOpen(cwd, rel, basename(file.path), null)
       setOpen(true)
-      tabActions?.close?.()
+      closeTabAfterHandoff(tabActions?.close)
+      collapseSidebarIfExpanded()
       return
     }
     const addr = sessionFileAddressLocal(activeSessionId, cwd, file.path)
@@ -2287,9 +2310,10 @@ interface CtxLike {
   inject(deps: string[], callback: (scope: unknown) => unknown): void
 }
 
-export const inject = ['slots', 'locale', 'sidebarRightTabs']
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight']
 
 export function apply(ctx: CtxLike): void {
+  sidebarRightSvc = (ctx.get('sidebarRight') as SidebarRightLike | undefined) ?? null
   const slots = ctx.get('slots') as SlotsLike | undefined
   if (slots === undefined) return
   workspacesSvc = (ctx.get('workspaces') as WorkspacesSvcLike | undefined) ?? null
