@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.2] - 2026-12-11
+
+### 修复 Fix
+
+- **接管注入断点修复** — 右栏接管此前走 `ctx.inject` 动态注入读 `sidebarRightTabs`,该服务不在静态 `inject` 中、子上下文读到的恒是 `undefined`,注册代码从未执行,故会话链接仍走内置预览;现改为与内置样板(audio/documentpreview)同款静态注入:顶部 `inject` 数组加入 `sidebarRightTabs`,`package.json` 的 `dsh.client.inject` 加入提供方 `@deepseek-ai/dsh-client-ui-sidebar-right` 行声明,apply 内直接取服务注册 / **Fix the takeover injection break** — the takeover previously read `sidebarRightTabs` through dynamic `ctx.inject`, but that service was absent from the static `inject` list so the child scope always read `undefined` and registration never ran, leaving session links on the built-in preview; now uses the built-in static shape: `sidebarRightTabs` joins the exported `inject` array, `@deepseek-ai/dsh-client-ui-sidebar-right` joins `dsh.client.inject` in package.json, and apply reads the service directly.
+
 ## [0.12.1] - 2026-12-11
 
 ### 修复 Fix

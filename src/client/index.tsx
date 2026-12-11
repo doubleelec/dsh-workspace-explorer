@@ -2224,7 +2224,7 @@ interface CtxLike {
   inject(deps: string[], callback: (scope: unknown) => unknown): void
 }
 
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'sidebarRightTabs']
 
 export function apply(ctx: CtxLike): void {
   const slots = ctx.get('slots') as SlotsLike | undefined
@@ -2429,16 +2429,16 @@ export function apply(ctx: CtxLike): void {
   ))
 
   // ---------- 右栏接管 tab 注册(extension 档,会话里点文件默认走本插件预览) ----------
-  // sidebarRightTabs 由宿主 ui-sidebar-right 提供;用 ctx.inject 动态注入,
-  // 服务就绪时注册、卸载时自动摘除(register 返回 disposer),profile 无此服务时静默跳过。
+  // sidebarRightTabs 由宿主 ui-sidebar-right 提供;走静态注入(文件顶部 inject 数组
+  // + package.json 的 dsh.client.inject 提供方行声明),服务未就绪时 apply 根本不
+  // 执行,故走到这里服务必然在手,直接注册、卸载时自动摘除(register 返回 disposer)。
+  // 此前走 ctx.inject 动态注入一直静默失效:该服务不在静态 inject 中,子上下文读它
+  // 为 undefined,注册代码从未执行——与内置样板包(documentpreview)静态注入的形态对齐。
   // canOpen 动态读 cfg.takeover:关开关后新打开的文件地址交回内置 fallback 预览,
   // 已打开的本插件标签不受影响(选型只发生在打开时刻)。
-  // 注册形态对齐宿主内置包:definition 与正文都由 ctx.effect 持有 disposer,
-  // 不在 ctx.inject 回调内手持 slots.inject 的返回值(其 point 回调在该 fiber
-  // 不在 effect scope 时可能不挂进 slot 树——接管失效的断点之一)。
-  ctx.inject(['sidebarRightTabs'], (scope) => {
-    const tabs = (scope as unknown as { sidebarRightTabs?: SidebarRightTabsLike }).sidebarRightTabs
-    if (tabs === undefined) return
+  // 注册形态对齐宿主内置包:definition 与正文都由 ctx.effect 持有 disposer。
+  const tabs = ctx.get('sidebarRightTabs') as SidebarRightTabsLike | undefined
+  if (tabs !== undefined) {
     ctx.effect(() => tabs.register({
       id: FILE_TAB_ID,
       kind: FILE_TAB_KIND,
@@ -2487,5 +2487,5 @@ export function apply(ctx: CtxLike): void {
         />
       },
     )))
-  })
+  }
 }
