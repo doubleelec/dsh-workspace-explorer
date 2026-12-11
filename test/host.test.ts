@@ -55,6 +55,14 @@ describe('readGitBranch', () => {
     await writeFile(join(dir, '.git', 'HEAD'), '0123456789abcdef0123456789abcdef01234567\n')
     await expect(readGitBranch(dir)).resolves.toEqual({ branch: null, detachedSha: '0123456' })
   })
+
+  it('stops at the first .git instead of reporting a parent repo', async () => {
+    await mkdir(join(dir, '.git'))
+    await writeFile(join(dir, '.git', 'HEAD'), 'ref: refs/heads/outer\n')
+    await mkdir(join(dir, 'repo'))
+    await mkdir(join(dir, 'repo', '.git'))
+    await expect(readGitBranch(join(dir, 'repo'))).resolves.toEqual({ branch: null })
+  })
 })
 
 describe('resolveRel', () => {

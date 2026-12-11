@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
-import { basename, basenameOfAddress, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, splitDiffRows, visibleEntries } from './format'
+import { basename, basenameOfAddress, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, visibleEntries } from './format'
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
@@ -19,6 +19,7 @@ import { autoPopupHeight, clampPopupHeight, clampPopupWidth, clampStoredHeight, 
 import pkg from '../../package.json'
 import { clearSavedPreview, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview } from './previewState'
 import { isHtmlFile } from './html'
+import { DiffHunks } from './reviewDiff'
 
 const MARKER = 'application/x-dsh-ws-file'
 const C = (k: string): string => styles[k] ?? k
@@ -80,9 +81,9 @@ const DICTS: Record<string, Record<string, string>> = {
     'takeover.dir': '这是一个文件夹(地址指向工作区根目录),没有可显示的文件内容。',
     'takeover.outside': '该文件不在会话工作区内,本插件无法读取。',
     'takeover.invalid': '无法识别的文件地址。', 'takeover.noroot': '尚不知道该会话的工作区目录,无法读取文件。',
-    'drawer.branch': '当前分支：{name}', 'drawer.branchDetached': '游离 HEAD（{sha}）', 'drawer.branchNone': '非 Git 仓库',
+    'drawer.branch': '当前分支：{name}', 'drawer.branchDetached': '游离 HEAD（{sha}）',
     'review.title': '第 {turn} 轮的修改', 'review.selectFile': '选择文件', 'review.unified': '统一视图', 'review.split': '双列视图',
-    'review.wrap': '自动换行', 'review.nowrap': '不换行', 'review.openFile': '打开文件本身', 'review.openFileAria': '打开文件本身：{name}',
+    'review.wrap': '自动换行', 'review.nowrap': '不换行', 'review.openFile': '打开文件本身', 'review.openFileAria': '打开文件本身：{name}', 'review.directHint': '点此直接打开文件；对比只是辅助',
     'review.loading': '加载中…', 'review.missing': '这轮修改已不可用（会话已结束或记录已清理）。',
     'review.binary': '二进制文件', 'review.oversized': '文件过大，仅列出不显示对比', 'review.created': '新建文件', 'review.deleted': '已删除',
     'review.unchanged': '无文本差异', 'review.retry': '重试', 'review.loadFail': '对比加载失败: ',
@@ -136,9 +137,9 @@ const DICTS: Record<string, Record<string, string>> = {
     'takeover.dir': 'This is a folder (the address points at the workspace root); there is no file content to show.',
     'takeover.outside': 'This file is outside the session workspace and cannot be read here.',
     'takeover.invalid': 'Unrecognized file address.', 'takeover.noroot': 'This session\u2019s workspace directory is not known yet, so the file cannot be read.',
-    'drawer.branch': 'Branch: {name}', 'drawer.branchDetached': 'Detached HEAD ({sha})', 'drawer.branchNone': 'Not a Git repo',
+    'drawer.branch': 'Branch: {name}', 'drawer.branchDetached': 'Detached HEAD ({sha})',
     'review.title': 'Turn {turn} changes', 'review.selectFile': 'Select file', 'review.unified': 'Unified view', 'review.split': 'Split view',
-    'review.wrap': 'Wrap lines', 'review.nowrap': 'No wrap', 'review.openFile': 'Open the file itself', 'review.openFileAria': 'Open the file itself: {name}',
+    'review.wrap': 'Wrap lines', 'review.nowrap': 'No wrap', 'review.openFile': 'Open the file itself', 'review.openFileAria': 'Open the file itself: {name}', 'review.directHint': 'Click to open the file directly; comparison is auxiliary',
     'review.loading': 'Loading…', 'review.missing': 'This turn\u2019s changes are no longer available (session ended or record cleaned up).',
     'review.binary': 'Binary file', 'review.oversized': 'File too large; listed only, no comparison', 'review.created': 'New file', 'review.deleted': 'Deleted file',
     'review.unchanged': 'No text differences', 'review.retry': 'Retry', 'review.loadFail': 'Comparison failed to load: ',
@@ -432,6 +433,7 @@ function subscribeSessionCwds(fn: () => void): () => void {
 // 压过内置;kind 必须自选新值(不能和内置同 kind,同 kind 的 fallback 会拒绝共存)。
 // 正文走自有 /dsh-we/api/peek(会话 cwd 同源),不依赖宿主 Remote 读文件接口。
 const FILE_TAB_ID = '@doubleelec/dsh-workspace-explorer'
+const REVIEW_TAB_ID = '@doubleelec/dsh-workspace-explorer/changes-review'
 const FILE_TAB_KIND = 'dsh-workspace-explorer/file'
 const REVIEW_TAB_KIND = 'dsh-workspace-explorer/changes-review'
 const WHOLE_MAX = 512 * 1024
@@ -839,8 +841,8 @@ function FileTabBody(props: TabPropsLike) {
 }
 
 /** 拉宿主 changes-review 的摘要/对比(与宿主 HostReadStore 同款:按 URL fetch 一次,失败态可重试)。 */
-async function fetchChangesJson(url: string, signal?: AbortSignal): Promise<unknown | null> {
-  const res = await fetch(url, signal === undefined ? undefined : { signal })
+async function fetchChangesJson(url: string): Promise<unknown | null> {
+  const res = await fetch(url)
   if (!res.ok) return null
   return res.json() as Promise<unknown>
 }
@@ -871,9 +873,9 @@ function ReviewTabBody(props: {
   const stRef = useRef(st)
   stRef.current = st
   const loadedRef = useRef<string>('')
-  const loadSeq = (seq: number, index: number): void => {
+  const loadSeq = (seq: number, index: number, force = false): void => {
     const key = `${coords.sessionId}/${seq}/${index}`
-    if (loadedRef.current === key) return
+    if (!force && loadedRef.current === key) return
     loadedRef.current = key
     setSt((prev) => ({ ...prev, loading: true, diffErr: null, index }))
     void (async (): Promise<void> => {
@@ -894,12 +896,14 @@ function ReviewTabBody(props: {
   useEffect(() => {
     const want = navIndex ?? stRef.current.index
     loadSeq(coords.seq, want)
+    // 单文件时默认直达文件本身(点开即见文件,不必再点一次);多文件保留对比页供切换。
+    // 自动打开一次为限:revise 变化或用户手动留在对比页时不重复跳转。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coords.sessionId, coords.seq, props.revision])
   useEffect(() => {
     if (!tabActions?.bindCommands) return
     return tabActions.bindCommands({
-      refresh: () => { loadedRef.current = ''; loadSeq(coords.seq, stRef.current.index) },
+      refresh: () => { loadSeq(coords.seq, stRef.current.index, true) },
     }) as () => void
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabActions, coords.seq])
@@ -907,6 +911,15 @@ function ReviewTabBody(props: {
   const summary = st.summary
   const files = summary?.files ?? []
   const file: ChangedFileLike | undefined = files[st.index]
+  const autoOpenedRef = useRef<string>('')
+  useEffect(() => {
+    if (summary === null || files.length !== 1) return
+    const key = `${coords.sessionId}/${coords.seq}`
+    if (autoOpenedRef.current === key) return
+    autoOpenedRef.current = key
+    if (file !== undefined && file.binary !== true && file.oversized !== true) openFileItself()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files.length, coords.sessionId, coords.seq])
   const counts = (f: ChangedFileLike): string => f.binary === true ? tr('review.binary') : f.oversized === true ? tr('review.oversized') : `${tr('review.added', { n: f.added })} ${tr('review.deletedLines', { n: f.deleted })}`
 
   const body = ((): React.ReactNode => {
@@ -918,40 +931,13 @@ function ReviewTabBody(props: {
     if (st.loading) return <div className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('review.loading')}</div>
     if (st.diffErr !== null || st.diff === null) {
       return <div className={C('dshwe-diff')}><div className={C('dshwe-note dshwe-note-err')}>{tr('review.loadFail')}{st.diffErr ?? ''}</div>
-        <button type="button" className={C('dshwe-prevbtn')} onClick={() => { loadedRef.current = ''; loadSeq(coords.seq, st.index) }}>{tr('review.retry')}</button></div>
+        <button type="button" className={C('dshwe-prevbtn')} onClick={() => loadSeq(coords.seq, st.index, true)}>{tr('review.retry')}</button></div>
     }
     const diff = st.diff
     if (diff.kind !== 'text') return <div className={C('dshwe-note')}>{diff.kind === 'binary' ? tr('review.binary') : tr('review.oversized')}</div>
     const textDiff = diff
     const note = !textDiff.before ? tr('review.created') : !textDiff.after ? tr('review.deleted') : textDiff.hunks.length === 0 ? tr('review.unchanged') : ''
-    const hunks = st.split
-      ? textDiff.hunks.map((h, hi) => (
-          <div key={hi} className={C('dshwe-diff-hunk')}>
-            <div className={C('dshwe-diff-hunkhead')}>@@ -{h.oldStart},{h.oldLines} +{h.newStart},{h.newLines} @@</div>
-            {splitDiffRows(h).map((r, ri) => (
-              <div key={ri} className={C('dshwe-diff-splitrow')}>
-                <span className={C('dshwe-diff-no')}>{r.left?.no ?? ''}</span>
-                <span className={C('dshwe-diff-cell') + (r.left?.kind === 'del' ? ` ${C('dshwe-diff-del')}` : '')}>{r.left?.text ?? ''}</span>
-                <span className={C('dshwe-diff-no')}>{r.right?.no ?? ''}</span>
-                <span className={C('dshwe-diff-cell') + (r.right?.kind === 'add' ? ` ${C('dshwe-diff-add')}` : '')}>{r.right?.text ?? ''}</span>
-              </div>
-            ))}
-          </div>
-        ))
-      : textDiff.hunks.map((h, hi) => (
-          <div key={hi} className={C('dshwe-diff-hunk')}>
-            <div className={C('dshwe-diff-hunkhead')}>@@ -{h.oldStart},{h.oldLines} +{h.newStart},{h.newLines} @@</div>
-            {diffRows(h).map((r, ri) => (
-              <div key={ri} className={C('dshwe-diff-row') + (r.kind === 'add' ? ` ${C('dshwe-diff-add')}` : r.kind === 'del' ? ` ${C('dshwe-diff-del')}` : '')}>
-                <span className={C('dshwe-diff-no')}>{r.oldNo ?? ''}</span>
-                <span className={C('dshwe-diff-no')}>{r.newNo ?? ''}</span>
-                <span className={C('dshwe-diff-sign')}>{r.kind === 'add' ? '+' : r.kind === 'del' ? '-' : ' '}</span>
-                <span className={C('dshwe-diff-text') + (st.wrap ? ` ${C('dshwe-diff-wrap')}` : '')}>{r.text}</span>
-              </div>
-            ))}
-          </div>
-        ))
-    return <div className={C('dshwe-diff')}>{note !== '' ? <div className={C('dshwe-note')}>{note}</div> : null}{hunks}</div>
+    return <div className={C('dshwe-diff')}>{note !== '' ? <div className={C('dshwe-note')}>{note}</div> : null}<DiffHunks diff={textDiff} split={st.split} wrap={st.wrap} cls={C} /></div>
   })()
 
   const openFileItself = (): void => {
@@ -968,12 +954,12 @@ function ReviewTabBody(props: {
         <div className={C('dshwe-preview-name')}>{file !== undefined ? file.display : tr('review.title', { turn: coords.turn })}</div>
         <div className={C('dshwe-preview-meta')}>{file !== undefined ? counts(file) : ''}</div>
         <button type="button" className={C('dshwe-prevbtn')} disabled={files.length === 0 || st.index <= 0}
-          onClick={() => { const n = Math.max(0, st.index - 1); loadedRef.current = ''; loadSeq(coords.seq, n) }} title={tr('review.previous')} aria-label={tr('review.previous')}>‹</button>
+          onClick={() => loadSeq(coords.seq, Math.max(0, st.index - 1))} title={tr('review.previous')} aria-label={tr('review.previous')}>‹</button>
         <button type="button" className={C('dshwe-prevbtn')} disabled={files.length === 0 || st.index >= files.length - 1}
-          onClick={() => { const n = Math.min(files.length - 1, st.index + 1); loadedRef.current = ''; loadSeq(coords.seq, n) }} title={tr('review.next')} aria-label={tr('review.next')}>›</button>
+          onClick={() => loadSeq(coords.seq, Math.min(files.length - 1, st.index + 1))} title={tr('review.next')} aria-label={tr('review.next')}>›</button>
         <select className={C('dshwe-review-select')} value={String(st.index)} disabled={files.length === 0}
           aria-label={tr('review.selectFile')} title={tr('review.switchFile')}
-          onChange={(e) => { const n = Number(e.target.value); loadedRef.current = ''; loadSeq(coords.seq, n) }}>
+          onChange={(e) => loadSeq(coords.seq, Number(e.target.value))}>
           {files.map((f, i) => <option key={i} value={String(i)}>{f.display}</option>)}
         </select>
         <button type="button" className={C('dshwe-prevbtn')} aria-pressed={st.split}
@@ -985,6 +971,7 @@ function ReviewTabBody(props: {
         {file !== undefined && file.binary !== true && file.oversized !== true ? (
           <button type="button" className={C('dshwe-prevbtn')} onClick={openFileItself} title={tr('review.openFileAria', { name: file.display })} aria-label={tr('review.openFileAria', { name: file.display })}>{tr('review.openFile')}</button>
         ) : null}
+        <span className={C('dshwe-note')}>{tr('review.directHint')}</span>
       </div>
       {body}
     </div>
@@ -1252,7 +1239,8 @@ function useGitBranchLabel(): string {
         const res = await api<{ ok: boolean; branch?: string | null; detachedSha?: string | null }>('branch', { root: cwd })
         if (cancelled) return
         if (res.ok) { setBranch(res.branch ?? null); setDetached(res.detachedSha ?? null) }
-      } catch { /* host 未就绪/无仓库:保持不动 */ }
+        else { setBranch(null); setDetached(null) }
+      } catch { if (!cancelled) { setBranch(null); setDetached(null) } }
     }
     void poll()
     const timer = window.setInterval(() => { void poll() }, 3000)
@@ -2459,7 +2447,7 @@ export function apply(ctx: CtxLike): void {
       // 档位 extension 压过内置 fallback,pattern 长度相同时仍以档位胜出。
       patterns: ['dsh-resource://file/[\\s\\S]+'],
       priority: 'extension',
-      canOpen: (address) => cfg.takeover && parseSessionFileAddress(address) !== undefined,
+      canOpen: (address) => cfg.takeover && (parseSessionFileAddress(address) !== undefined || parseChangesReviewAddress(address) !== undefined),
       title: (address) => basenameOfAddress(address),
     }))
     ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
@@ -2467,11 +2455,11 @@ export function apply(ctx: CtxLike): void {
       { name: 'sidebar.right.pane.tab', key: FILE_TAB_ID, id: FILE_TAB_ID },
       (props: never) => <FileTabBody {...(props as unknown as TabPropsLike)} />,
     )))
-    // 已修改文件点开的是 changes-review 地址(非 file 地址):在本插件以同一正文接管,
-    // 正文内分发到 ReviewTabBody(见 FileTabBody 开头)。kind 另注册一份,
+    // 已修改文件点开的是 changes-review 地址(非 file 地址):用独立 id 接管,
+    // 正文直接挂 ReviewTabBody,不再靠同 id 双 kind 的隐式分发。
     // extension 档压过内置 builtin 的 changes-review。
     ctx.effect(() => tabs.register({
-      id: FILE_TAB_ID,
+      id: REVIEW_TAB_ID,
       kind: REVIEW_TAB_KIND,
       multiple: true,
       patterns: ['dsh-resource://changes-review/**'],
@@ -2482,5 +2470,22 @@ export function apply(ctx: CtxLike): void {
         return c === undefined ? address : tr('review.title', { turn: c.turn })
       },
     }))
+    ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
+      { name: 'sidebar.right.pane.tab', key: REVIEW_TAB_ID, id: REVIEW_TAB_ID },
+      (props: never) => {
+        const p = props as unknown as TabPropsLike
+        const tabInfo = typeof p.useTabInfo === 'function' ? p.useTabInfo() : undefined
+        const contentId = tabInfo?.tab.contentId ?? ''
+        const coords = parseChangesReviewAddress(contentId)
+        if (coords === undefined) return <div className={C('dshwe-tabpage')}><div className={C('dshwe-note')}>{tr('takeover.invalid')}</div></div>
+        return <ReviewTabBody
+          coords={coords}
+          navParams={tabInfo?.tab.navigation?.params as { index?: number } | undefined}
+          revision={tabInfo?.tab.navigation?.revision ?? 0}
+          sessionId={p.sessionId}
+          tabActions={tabInfo?.tab.actions}
+        />
+      },
+    )))
   })
 }

@@ -221,27 +221,34 @@ export async function sniffBinary(abs: string, size: number): Promise<boolean> {
  * @internal 读工作区当前 Git 分支:自 root 向上找 .git(目录本身或文件 gitdir 指针),
  * 读 HEAD 的 ref;detached 返回短 SHA。无仓库返回 branch:null。
  * 纯文件读,不起 git 子进程(沙箱内 git/ssh 起不来,且分支名不值得子进程开销)。
+ * 找到 .git 即停:HEAD 读取失败回 branch:null,不再上溯父目录(防误报上级仓库分支)。
  */
 export async function readGitBranch(root: string): Promise<{ branch: string | null; detachedSha?: string }> {
   if (root === '') return { branch: null }
   let dir = root.replace(/\/+$/, '')
   for (let depth = 0; depth < 12 && dir !== ''; depth++) {
     const dot = join(dir, '.git')
-    try {
-      const st = await stat(dot)
-      let gitDir = dot
-      if (!st.isDirectory()) {
-        const ptr = (await readFile(dot, 'utf-8')).trim()
-        const m = /^gitdir:\s*(.+)$/.exec(ptr)
-        if (!m) return { branch: null }
-        gitDir = m[1].startsWith('/') || /^[A-Za-z]:[/\\]/.test(m[1]) ? m[1] : join(dir, m[1])
+    let st
+    try { st = await stat(dot) } catch { st = null }
+    if (st !== null) {
+      // .git 存在即仓库根,任何读取失败都不再上溯(防误报上级仓库分支)。
+      try {
+        let gitDir = dot
+        if (!st.isDirectory()) {
+          const ptr = (await readFile(dot, 'utf-8')).trim()
+          const m = /^gitdir:\s*(.+)$/.exec(ptr)
+          if (!m) return { branch: null }
+          gitDir = m[1].startsWith('/') || /^[A-Za-z]:[/\\]/.test(m[1]) ? m[1] : join(dir, m[1])
+        }
+        const head = (await readFile(join(gitDir, 'HEAD'), 'utf-8')).trim()
+        const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head)
+        if (ref) return { branch: ref[1] }
+        if (/^[0-9a-f]{7,40}$/i.test(head)) return { branch: null, detachedSha: head.slice(0, 7) }
+        return { branch: null }
+      } catch {
+        return { branch: null }
       }
-      const head = (await readFile(join(gitDir, 'HEAD'), 'utf-8')).trim()
-      const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head)
-      if (ref) return { branch: ref[1] }
-      if (/^[0-9a-f]{7,40}$/i.test(head)) return { branch: null, detachedSha: head.slice(0, 7) }
-      return { branch: null }
-    } catch { /* 本层没有 .git,继续向上 */ }
+    }
     const parent = dirname(dir)
     if (parent === dir) break
     dir = parent

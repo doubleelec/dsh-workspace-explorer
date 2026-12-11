@@ -9,5 +9,5 @@ reason = "The plugin runtime resolves host and client entrypoints through packag
 
 [submodule.client]
 external_depends = ["react", "@deepseek-ai/dsh-client-ui-input-trigger/client"]
-internal_depends = ["format", "markdown", "mermaid", "popupLayout", "previewState", "html", "panel.module.css", "../../package.json"]
+internal_depends = ["format", "markdown", "mermaid", "popupLayout", "previewState", "html", "reviewDiff", "panel.module.css", "../../package.json"]
 

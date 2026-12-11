@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1] - 2026-12-11
+
+### 修复 Fix
+
+- **已修改文件点开即见文件** — 单文件轮次直接打开文件本身(对比页保留切换入口),多文件仍进对比页并标注「点此直接打开文件」;review 以独立 id 双 kind 注册消除同 id 双 kind 的分发疑虑,对比渲染抽到独立模块 / **Changed files open the file directly** — single-file turns open the file itself right away (comparison stays reachable), multi-file turns keep the comparison with a direct-open hint; review registers under its own id to remove same-id/two-kind dispatch ambiguity, and diff rendering moves to its own module.
+- **分支读取不越级** — `readGitBranch` 找到 `.git` 即停,HEAD 读取失败回无分支而不再上溯误报上级仓库;胶囊轮询失败回退原标题而非保留旧分支 / **Branch reads stay in-repo** — `readGitBranch` stops at the first `.git` and reports no branch on HEAD read failure instead of walking up into a parent repo; the capsule falls back to its original label on poll failure instead of keeping a stale branch.
+
 ## [0.12.0] - 2026-12-11
 
 ### 修复 Fix
