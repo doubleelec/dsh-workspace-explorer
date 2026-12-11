@@ -63,10 +63,37 @@ export function shouldRestorePreview(saved: SavedPreviewRef | null, root: string
   return saved !== null && root !== null && saved.root === root
 }
 
+// ---------- 右栏接管转交:会话里点文件 → 本弹窗预览页 ----------
+// 右栏正文(FileTabBody)选型命中后把目标发到这里;Panel 订阅后转换成
+// openPreview(entry) 打开弹窗预览页。模块级最新值留存:请求到达时 Panel
+// 若尚未挂载,挂载后 effect 读最新值补执行(同会话内不丢)。
+export interface PreviewOpenRequest { root: string; rel: string; name: string; size: number | null; seq: number }
+
+const openListeners = new Set<(r: PreviewOpenRequest) => void>()
+let latestOpenRequest: PreviewOpenRequest | null = null
+let openSeq = 0
+
+export function requestPreviewOpen(root: string, rel: string, name: string, size: number | null): void {
+  const req: PreviewOpenRequest = { root, rel, name, size, seq: ++openSeq }
+  latestOpenRequest = req
+  openListeners.forEach((fn) => { try { fn(req) } catch { /* 单个订阅者抛错不阻断其余 */ } })
+}
+
+export function getLatestPreviewOpenRequest(): PreviewOpenRequest | null {
+  return latestOpenRequest
+}
+
+export function subscribePreviewOpen(fn: (r: PreviewOpenRequest) => void): () => void {
+  openListeners.add(fn)
+  return () => { openListeners.delete(fn) }
+}
+
 /** 测试用:清空记忆(生产代码勿调)。 */
 export function __resetPreviewStateForTest(): void {
   savedTab = 'files'
   savedPreview = null
   savedMdView = 'rendered'
   savedHtmlView = 'rendered'
+  latestOpenRequest = null
+  openListeners.clear()
 }

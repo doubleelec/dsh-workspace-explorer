@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.3] - 2026-12-11
+
+### 改进 Improvement
+
+- **点击改为进弹窗预览页** — 右栏接管命中后不再把文件渲染在右侧栏标签里,而是经宿主选型后转交到本插件弹窗的「预览」页打开并关闭右侧栏标签;转交不可达(解析失败/会话根目录未知)时保留右侧栏正文兜底 / **Clicks land in the popup Preview tab** — after the host claims a file address, the sidebar body now hands the file to this popup's Preview tab and closes its own tab instead of rendering in the sidebar; when the handoff cannot resolve it keeps the sidebar body as fallback.
+
+### 修复 Fix
+
+- **转交请求不丢** — 右栏正文发出转交请求时弹窗可能还没挂载;预览状态改为模块级保留最新请求,Panel 挂载后补消费,且 root 恢复逻辑不再覆盖待消费的转交 / **Handoff requests are not lost** — the popup may not be mounted when the sidebar body hands a file off; preview state now retains the latest request at module level, Panel consumes it on mount, and the root-restore path no longer overwrites a pending handoff.
+
 ## [0.12.2] - 2026-12-11
 
 ### 修复 Fix

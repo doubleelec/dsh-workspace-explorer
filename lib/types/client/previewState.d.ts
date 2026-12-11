@@ -25,5 +25,15 @@ export declare function getSavedHtmlView(): HtmlView;
 export declare function saveHtmlView(v: HtmlView): void;
 /** 同 root 才恢复预览(工作区切换后旧 rel 不再有效)。 */
 export declare function shouldRestorePreview(saved: SavedPreviewRef | null, root: string | null): saved is SavedPreviewRef;
+export interface PreviewOpenRequest {
+    root: string;
+    rel: string;
+    name: string;
+    size: number | null;
+    seq: number;
+}
+export declare function requestPreviewOpen(root: string, rel: string, name: string, size: number | null): void;
+export declare function getLatestPreviewOpenRequest(): PreviewOpenRequest | null;
+export declare function subscribePreviewOpen(fn: (r: PreviewOpenRequest) => void): () => void;
 /** 测试用:清空记忆(生产代码勿调)。 */
 export declare function __resetPreviewStateForTest(): void;

@@ -17,7 +17,7 @@ import type { MdInline, MdNode } from './markdown'
 import { isMermaidLang, loadMermaid } from './mermaid'
 import { autoPopupHeight, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from './popupLayout'
 import pkg from '../../package.json'
-import { clearSavedPreview, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview } from './previewState'
+import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
 import { DiffHunks } from './reviewDiff'
 
@@ -75,7 +75,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'settings.restore': '恢复默认', 'settings.note': '配置在本次会话内生效,重启插件后恢复默认。',
     'settings.nav': '工作区文件', 'settings.version': '版本 v{ver}',
     'settings.open': '文件打开',
-    'settings.takeover': '接管默认文件打开', 'settings.takeover.desc': '会话里点击文件(含已修改文件)时优先在右侧栏用本插件预览;关闭交回 DSH 内置预览(已打开的标签不受影响)',
+    'settings.takeover': '接管默认文件打开', 'settings.takeover.desc': '会话里点击文件(含已修改文件)时直接在本插件弹窗的「预览」页打开;关闭交回 DSH 内置预览(已打开的标签不受影响)',
     'settings.autoRefresh': '文件变更自动重载', 'settings.autoRefresh.desc': '文件被外部修改时自动刷新预览;编辑中未保存则只提醒',
     'takeover.changed': '文件已变更', 'takeover.reloadNow': '立即重载', 'takeover.reload': '重载',
     'takeover.dir': '这是一个文件夹(地址指向工作区根目录),没有可显示的文件内容。',
@@ -131,7 +131,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'settings.restore': 'Reset to defaults', 'settings.note': 'Settings apply for this run; they reset when the plugin restarts.',
     'settings.nav': 'Workspace Explorer', 'settings.version': 'Version v{ver}',
     'settings.open': 'File opening',
-    'settings.takeover': 'Take over default file opening', 'settings.takeover.desc': 'Clicking a file in a session (including changed files) opens it here in the right sidebar first; off returns to the built-in preview (already-open tabs unaffected)',
+    'settings.takeover': 'Take over default file opening', 'settings.takeover.desc': 'Clicking a file in a session (including changed files) opens it directly in this popup\u2019s Preview tab; off returns to the built-in preview (already-open tabs unaffected)',
     'settings.autoRefresh': 'Auto-reload on file change', 'settings.autoRefresh.desc': 'Refresh the preview when the file changes externally; unsaved edits only get a notice',
     'takeover.changed': 'File changed', 'takeover.reloadNow': 'Reload now', 'takeover.reload': 'Reload',
     'takeover.dir': 'This is a folder (the address points at the workspace root); there is no file content to show.',
@@ -427,11 +427,12 @@ function subscribeSessionCwds(fn: () => void): () => void {
   return () => { sessionCwdListeners.delete(fn) }
 }
 
-// ---------- 右栏接管 tab(extension 档:会话里点文件默认走本插件预览) ----------
+// ---------- 右栏接管 tab(extension 档:会话里点文件经选型转交弹窗预览页) ----------
 // 宿主选型:tab 注册表按档位 extension > builtin > fallback 排名(内置 text 是
 // fallback),故本插件以 extension 档 + dsh-resource://file/** pattern 注册即可
 // 压过内置;kind 必须自选新值(不能和内置同 kind,同 kind 的 fallback 会拒绝共存)。
-// 正文走自有 /dsh-we/api/peek(会话 cwd 同源),不依赖宿主 Remote 读文件接口。
+// 正文(FileTabBody)挂载后把文件转交到弹窗「预览」页(requestPreviewOpen)并关掉
+// 右侧栏标签;解析失败/会话根目录未知时保留正文兜底渲染,不依赖宿主 Remote 读文件接口。
 const FILE_TAB_ID = '@doubleelec/dsh-workspace-explorer'
 const REVIEW_TAB_ID = '@doubleelec/dsh-workspace-explorer/changes-review'
 const FILE_TAB_KIND = 'dsh-workspace-explorer/file'
@@ -502,7 +503,7 @@ interface TabState {
   version: string | undefined
 }
 
-/** 右栏 tab 正文:预览 / 编辑 / 行号定位 / 变更重载。 */
+/** 右栏 tab 正文:选型命中后转交弹窗预览页;转交不可达时兜底预览 / 编辑 / 行号定位 / 变更重载。 */
 function FileTabBody(props: TabPropsLike) {
   const useTabInfo = props.useTabInfo
   const useResource = props.useResource
@@ -590,6 +591,22 @@ function FileTabBody(props: TabPropsLike) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signal, liveVersion])
+
+  // 接管转交:选型命中后本正文只做一次转交——把文件送进插件弹窗的「预览」页
+  // 并打开弹窗,随后关掉本右侧栏标签;转交失败(解析不了/会话根目录未知)时
+  // 保留本正文兜底渲染,不让点击落空。行号页由转交请求决定起始页(loadPreviewPage
+  // 当前只支持从第 0 页打开,行号参数暂只在正文兜底路径生效)。
+  const handedOffRef = useRef('')
+  useEffect(() => {
+    if (!('root' in target)) return
+    const handoffKey = `${target.root}\n${target.rel}\n${revision}\n${lineParam ?? ''}`
+    if (handedOffRef.current === handoffKey) return
+    handedOffRef.current = handoffKey
+    requestPreviewOpen(target.root, target.rel, basename(target.rel), null)
+    setOpen(true)
+    tabActions?.close?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey, revision, lineParam])
 
   // 首次/地址变化:读文件(行号参数决定起始页);同一 revision 的后续 effect 不再重复标记,
   // 定位 effect 等数据到齐后自己滚动(仅当目标行不在预加载的那一页时才另读一页)
@@ -1405,17 +1422,29 @@ function Panel(props: {
     if (root === null) return
     setDirs({}); setExpanded({}); setSelected(new Set()); setSelAnchor(null)
     void loadDir(root, '')
-    // 同 root 才恢复上次预览(重开弹窗即回到上次文件;root 切换则不清记忆,切回来还能恢复)
-    const saved = getSavedPreview()
-    if (shouldRestorePreview(saved, root)) {
-      setMdView(getSavedMdView())
-      setHtmlView(getSavedHtmlView())
+    // 同 root 才恢复上次预览(重开弹窗即回到上次文件;root 切换则不清记忆,切回来还能恢复);
+    // 若期间有接管转交请求待消费,以它为准,不恢复旧预览覆盖它。
+    const pending = getLatestPreviewOpenRequest()
+    if (pending !== null && pending.root === root && pending.seq > handledOpenSeqRef.current) {
+      handledOpenSeqRef.current = pending.seq
       void loadPreviewPage(
-        { name: saved.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${saved.rel}`, rel: saved.rel, size: saved.size },
+        { name: pending.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${pending.rel}`, rel: pending.rel, size: pending.size },
         0,
       )
+      setTab('preview')
+      savePreviewTab('preview')
     } else {
-      setPreview(null)
+      const saved = getSavedPreview()
+      if (shouldRestorePreview(saved, root)) {
+        setMdView(getSavedMdView())
+        setHtmlView(getSavedHtmlView())
+        void loadPreviewPage(
+          { name: saved.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${saved.rel}`, rel: saved.rel, size: saved.size },
+          0,
+        )
+      } else {
+        setPreview(null)
+      }
     }
     // 同步工作区根目录给 @ 触发源
     setActiveRoot(root)
@@ -1500,6 +1529,21 @@ function Panel(props: {
     savePreviewTab('preview')
     void loadPreviewPage(entry, 0)
   }
+  // 接管转交落点:右栏正文选中文件后发 PreviewOpenRequest,这里转成弹窗预览页打开。
+  // Panel 挂载晚于请求时靠 latest 留存补执行;root 未就绪/不一致时不消费,等 root 就绪后补。
+  const handledOpenSeqRef = useRef(0)
+  const consumeOpenRequest = useCallback((req: { root: string; rel: string; name: string; size: number | null; seq: number }): void => {
+    if (req.seq <= handledOpenSeqRef.current) return
+    if (root === null || req.root !== root) return
+    handledOpenSeqRef.current = req.seq
+    openPreview({ name: req.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${req.rel}`, rel: req.rel, size: req.size })
+  }, [root, loadPreviewPage])
+  useEffect(() => {
+    const off = subscribePreviewOpen(consumeOpenRequest)
+    const latest = getLatestPreviewOpenRequest()
+    if (latest !== null) consumeOpenRequest(latest)
+    return off
+  }, [consumeOpenRequest])
   const previewPrev = (): void => { if (preview && preview.page > 0 && !preview.loading) void loadPreviewPage(preview.entry, preview.page - 1) }
   const previewNext = (): void => { if (preview && preview.data?.hasMore && !preview.loading) void loadPreviewPage(preview.entry, preview.page + 1) }
   // 「插入内容」:小文件(≤32KB)整文件取回
@@ -2428,7 +2472,7 @@ export function apply(ctx: CtxLike): void {
     () => <div className={C('dshwe-setpage')}><SettingsView /></div>,
   ))
 
-  // ---------- 右栏接管 tab 注册(extension 档,会话里点文件默认走本插件预览) ----------
+  // ---------- 右栏接管 tab 注册(extension 档,会话里点文件经选型转交弹窗预览页) ----------
   // sidebarRightTabs 由宿主 ui-sidebar-right 提供;走静态注入(文件顶部 inject 数组
   // + package.json 的 dsh.client.inject 提供方行声明),服务未就绪时 apply 根本不
   // 执行,故走到这里服务必然在手,直接注册、卸载时自动摘除(register 返回 disposer)。
