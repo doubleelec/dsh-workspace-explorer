@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.15] - 2026-12-14
+
+- **修复文档滚动恢复写错容器** — 0.13.14 把恢复滚动写到了外层预览页签（`overflow:hidden`，不可滚），内层 md/pre 才是真正的滚动容器；改为对内层容器定位，手动打开新文件时清零待恢复值避免串扰 / Preview scroll restore targeted the non-scrollable outer tab (`overflow:hidden`) instead of the inner md/pre scroll hosts; it now scrolls the inner container, and manually opening a file clears any pending restore so positions never leak across files.
+
 ## [0.13.14] - 2026-12-14
 
 - **记住文件浏览位置（按会话）** — 目录展开状态、文件树滚动位置、预览正文滚动位置、搜索词跟预览记忆同桶按会话保存：切走会话再切回，文件夹树展开到哪、滚到哪、搜索框里有什么都原样恢复；没记忆的会话仍默认文件夹页 / Browse position is remembered per session alongside the preview memory: expanded folders, file-tree and preview scroll positions, and the search text all restore when you return to that session.

@@ -1669,9 +1669,20 @@ function Panel(props: {
   const sessionId = useActiveSessionId()
   const sessionIdRef = useRef<string | null>(sessionId)
   sessionIdRef.current = sessionId
-  // 浏览滚动容器(文件树 / 预览正文):恢复时定位、离开时由 scroll 事件回写桶
+  // 浏览滚动容器(文件树 / 预览正文):恢复时定位、离开时由 scroll 事件回写桶。
+  // previewContainerRef 是外层 preview-tab(overflow:hidden,不可滚),只作查找根;
+  // 真正可滚的是内层 md/pre,findPreviewScrollHost 在其后代里定位。
   const treeRef = useRef<HTMLDivElement | null>(null)
   const previewContainerRef = useRef<HTMLDivElement | null>(null)
+  const previewScrollHostRef = useRef<HTMLElement | null>(null)
+  const findPreviewScrollHost = useCallback((): HTMLElement | null => {
+    if (previewScrollHostRef.current && document.contains(previewScrollHostRef.current)) return previewScrollHostRef.current
+    const rootEl = previewContainerRef.current
+    if (!rootEl) return null
+    const found = rootEl.querySelector<HTMLElement>(`.${C('dshwe-md')}, .${C('dshwe-preview-pre')}`)
+    if (found) previewScrollHostRef.current = found
+    return found
+  }, [])
 
   const effRoot = useEffectiveRoot()
   const [root, setRoot] = useState<string | null>(() => effRoot)
@@ -1749,9 +1760,10 @@ function Panel(props: {
     for (const rel of browse.expanded) { if (rel !== '') void loadDir(root, rel) }
     treeScrollRef.current = browse.treeScrollTop
     previewScrollRef.current = browse.previewScrollTop
+    // 文件树滚动当帧定位;预览正文滚动在 loadPreviewPage 成功后对内层容器定位
+    // (外层 preview-tab 是 overflow:hidden,SPA 式写入无效——0.13.15 修正)
     const raf = requestAnimationFrame(() => {
       if (treeRef.current) treeRef.current.scrollTop = browse.treeScrollTop
-      if (previewScrollRef.current > 0 && previewContainerRef.current) previewContainerRef.current.scrollTop = browse.previewScrollTop
     })
     // 同会话同 root 才恢复上次预览(重开弹窗/切回该会话即回到上次文件);
     // 没命中的会话(无记忆或文件已不存在/读失败在 loadPreviewPage 里回落)默认文件夹页,
@@ -1859,13 +1871,16 @@ function Panel(props: {
         dirty: prev?.entry.rel === entry.rel ? prev.dirty : false,
         saving: false, saveError: null,
       }))
-      // 恢复预览滚动(0.13.14):内容就绪下一帧滚到桶里存的位置(仅恢复路径经 previewScrollRef 带入,
-      // 用户手动打开新文件时该值已在 persist 时清零语义——这里只认 >0 且当前文件与桶内预览一致)
+      // 恢复预览滚动:内容就绪下一帧滚到桶里存的位置。真正可滚的是内层
+      // md/pre 容器(.dshwe-md/.dshwe-preview-pre, overflow:auto),外层
+      // preview-tab 是 overflow:hidden 写 scrollTop 无效(0.13.14 的 bug)。
       const wantScroll = previewScrollRef.current
       if (wantScroll > 0) {
         requestAnimationFrame(() => {
-          const host = previewContainerRef.current
-          if (host && previewScrollRef.current === wantScroll) host.scrollTop = wantScroll
+          if (previewScrollRef.current !== wantScroll) return
+          const inner = findPreviewScrollHost()
+          if (inner) inner.scrollTop = wantScroll
+          previewScrollRef.current = 0
         })
       }
     } catch (err) {
@@ -1886,6 +1901,8 @@ function Panel(props: {
     if (root !== null) savePreviewRef(sessionId, root, entry.rel, entry.name, entry.size)
     setTab('preview')
     savePreviewTab(sessionId, root, 'preview')
+    // 手动打开新文件:清掉待恢复的预览滚动,新文件从顶部开始(恢复路径不经此处)
+    previewScrollRef.current = 0
     void loadPreviewPage(entry, 0)
   }
   // 接管转交落点:右栏正文选中文件后发 PreviewOpenRequest,这里转成弹窗预览页打开。
@@ -2224,7 +2241,7 @@ function Panel(props: {
     }
 
     pv = (
-      <div ref={previewContainerRef} className={C('dshwe-preview-tab')} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>
+      <div ref={previewContainerRef} className={C('dshwe-preview-tab')}>
         <div className={C('dshwe-preview-head')}>
           <div className={C('dshwe-preview-name')} title={root !== null && preview.entry.rel ? `${root.replace(/\/+$/, '')}/${preview.entry.rel}` : preview.entry.path}>{preview.entry.rel || preview.entry.name}</div>
           <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
