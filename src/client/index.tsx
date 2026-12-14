@@ -7,7 +7,7 @@
  * 浏览器 bundle(src/client/index.tsx → lib/client.js,__ModuleLoader__ 格式)。
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
 import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sessionFileAddressLocal, visibleEntries } from './format'
@@ -66,6 +66,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'mermaid.render': '渲染图表', 'mermaid.loading': '图表加载中…',
     'mermaid.source': '看源码', 'mermaid.diagram': '看图表', 'mermaid.fit': '适应宽度', 'mermaid.full': '实际尺寸',
     'mermaid.retry': '重试', 'mermaid.fail': '图表渲染失败: ',
+    'zoom.close': '关闭', 'zoom.hint': '点击任意处或按 Esc 关闭', 'mermaid.zoom': '放大', 'md.image.zoom': '放大图片',
     'md.image': '图片', 'md.image.render': '渲染图片', 'md.image.loading': '图片加载中…',
     'md.image.retry': '重试', 'md.image.hide': '隐藏图片', 'md.image.fail': '图片加载失败（路径不存在或不在工作区内）',
     'preview.empty': '还没有预览。点击任意文件行，即可在这里查看。',
@@ -124,6 +125,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'mermaid.render': 'Render diagram', 'mermaid.loading': 'Loading diagram…',
     'mermaid.source': 'Source', 'mermaid.diagram': 'Diagram', 'mermaid.fit': 'Fit width', 'mermaid.full': 'Actual size',
     'mermaid.retry': 'Retry', 'mermaid.fail': 'Diagram render failed: ',
+    'zoom.close': 'Close', 'zoom.hint': 'Click anywhere or press Esc to close', 'mermaid.zoom': 'Zoom', 'md.image.zoom': 'Zoom image',
     'md.image': 'Image', 'md.image.render': 'Render image', 'md.image.loading': 'Loading image…',
     'md.image.retry': 'Retry', 'md.image.hide': 'Hide image', 'md.image.fail': 'Image failed to load (missing or outside the workspace)',
     'preview.empty': 'No preview yet. Click any file row to view it here.',
@@ -236,6 +238,23 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactN
   )
 }
 
+/** 放大查看层(内嵌图片/Mermaid 共用):内容经 Portal 挂到 <body>,固定全屏居中展示,
+ *  点任意处或 Esc 关闭;SVG 按原生尺寸等比放大(矢量渲染,放大不糊)。 */
+function ZoomOverlay(props: { onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') props.onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [props])
+  return createPortal(
+    <div className={C('dshwe-zoom')} role="dialog" aria-modal="true" onClick={props.onClose}>
+      <div className={C('dshwe-zoom-hint')}>{tr('zoom.hint')}</div>
+      {props.children}
+    </div>,
+    document.body,
+  )
+}
+
 /** 媒体文件(图片/PDF/音/视)用浏览器原生元素渲染:字节走宿主受限路由(api/media),
  *  不引任何渲染库;非媒体返回 undefined(走文本预览)。 */
 function MediaPreview(props: { root: string; rel: string; name: string }): React.ReactNode | null {
@@ -342,22 +361,32 @@ function MdImageBlock(props: { alt: string; rawSrc: string; ctx: MdRenderCtx }) 
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [zoomed, setZoomed] = useState(false)
   const resolved = resolveEmbeddedMediaRel(props.rawSrc, props.ctx.mdRel)
   if (resolved === null) return <span className={C('dshwe-md-link')}>{props.alt !== '' ? props.alt : props.rawSrc}</span>
-  const displayRel = isExternalEmbeddedSrc(resolved) ? resolved : resolved
-  const imgSrc = isExternalEmbeddedSrc(resolved) ? resolved : mediaFileUrl(props.ctx.root, resolved)
+  const external = isExternalEmbeddedSrc(resolved)
+  const displayRel = resolved
+  const imgSrc = external ? resolved : mediaFileUrl(props.ctx.root, resolved)
   const meta = FILE_META[extOf(displayRel)] ?? DEFAULT_META
   return (
     <span className={C('dshwe-md-imgblock')}>
       <span className={C('dshwe-md-imgbar')}>
         <FileSvg color={meta[0]} glyph={GLYPHS.image} />
-        <span className={C('dshwe-md-imgsrc')} title={displayRel}>{props.alt !== '' ? props.alt : displayRel}</span>
+        <span
+          className={C('dshwe-md-imgsrc')}
+          title={`${displayRel}${props.alt !== '' ? `\n${props.alt}` : ''}`}
+        >{displayRel}</span>
         {!loaded ? (
           <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setFailed(false); setLoaded(true); setAttempt((a) => a + 1) }}>
             {failed ? tr('md.image.retry') : tr('md.image.render')}
           </button>
+        ) : failed ? (
+          <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setFailed(false); setAttempt((a) => a + 1) }}>{tr('md.image.retry')}</button>
         ) : (
-          <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setLoaded(false); setFailed(false) }}>{tr('md.image.hide')}</button>
+          <>
+            <button type="button" className={C('dshwe-prevbtn')} onClick={() => setZoomed(true)}>{tr('md.image.zoom')}</button>
+            <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setLoaded(false); setFailed(false) }}>{tr('md.image.hide')}</button>
+          </>
         )}
       </span>
       {loaded ? (
@@ -365,8 +394,15 @@ function MdImageBlock(props: { alt: string; rawSrc: string; ctx: MdRenderCtx }) 
           <span className={C(C('dshwe-note') + ' ' + C('dshwe-md-imgerr'))}>{tr('md.image.fail')}{props.alt !== '' ? ` — ${props.alt}` : ''}</span>
         ) : (
           <img key={attempt} className={C('dshwe-md-img')} src={imgSrc} alt={props.alt} loading="lazy"
+            title={tr('md.image.zoom')}
+            onClick={() => setZoomed(true)}
             onError={() => setFailed(true)} />
         )
+      ) : null}
+      {zoomed ? (
+        <ZoomOverlay onClose={() => setZoomed(false)}>
+          <img className={C('dshwe-zoom-img')} src={imgSrc} alt={props.alt} />
+        </ZoomOverlay>
       ) : null}
     </span>
   )
@@ -394,6 +430,8 @@ function MermaidBlock(props: { code: string; idKey: string }) {
   const [showSource, setShowSource] = useState(false)
   // 默认 fit 看全貌;字小就点「实际尺寸」滚动看细节(记忆在组件内,切图重置)
   const [fullSize, setFullSize] = useState(false)
+  const [zoomed, setZoomed] = useState(false)
+  const [zoomSvg, setZoomSvg] = useState('')
   const hostRef = useRef<HTMLDivElement | null>(null)
   const codeRef = useRef<HTMLDivElement | null>(null)
   const renderNow = (): void => {
@@ -438,8 +476,14 @@ function MermaidBlock(props: { code: string; idKey: string }) {
       })
       .catch((err) => { setErrMsg(String((err as Error)?.message ?? err)); setState('error') })
   }
+  // 放大:把已渲染的 svg 克隆进全屏层(零尺寸回落源码),不二次走 mermaid.run
+  const openZoom = (): void => {
+    const svg = hostRef.current?.querySelector('svg')
+    setZoomSvg(svg ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox') ?? ''}">${(svg.innerHTML ?? '').replace(/\sstyle="[^"]*"/g, '')}</svg>` : '')
+    setZoomed(true)
+  }
   // 切换文件时重置(同一组件复用 idKey 变化即新图表)
-  useEffect(() => { setState('idle'); setErrMsg(''); setShowSource(false); setFullSize(false) }, [props.code])
+  useEffect(() => { setState('idle'); setErrMsg(''); setShowSource(false); setFullSize(false); setZoomed(false); setZoomSvg('') }, [props.code])
   return (
     <div className={C('dshwe-mm') + (fullSize ? ` ${C('dshwe-mm-full')}` : '')}>
       <div className={C('dshwe-mm-bar')}>
@@ -450,6 +494,7 @@ function MermaidBlock(props: { code: string; idKey: string }) {
           <span className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('mermaid.loading')}</span>
         ) : state === 'ok' ? (
           <span className={C('dshwe-mm-btns')}>
+            <button type="button" className={C('dshwe-prevbtn')} onClick={openZoom}>{tr('mermaid.zoom')}</button>
             <button type="button" className={C('dshwe-prevbtn') + (fullSize ? ` ${C('dshwe-prevbtn-on')}` : '')} onClick={() => setFullSize((v) => !v)}>
               {fullSize ? tr('mermaid.fit') : tr('mermaid.full')}
             </button>
@@ -467,6 +512,11 @@ function MermaidBlock(props: { code: string; idKey: string }) {
       </div>
       {(state === 'idle' || state === 'error' || (state === 'ok' && showSource)) ? (
         <pre className={C('dshwe-md-pre')}><code>{props.code}</code></pre>
+      ) : null}
+      {zoomed ? (
+        <ZoomOverlay onClose={() => setZoomed(false)}>
+          {zoomSvg !== '' ? <span className={C('dshwe-zoom-svg')} dangerouslySetInnerHTML={{ __html: zoomSvg }} /> : <pre className={C('dshwe-md-pre')}><code>{props.code}</code></pre>}
+        </ZoomOverlay>
       ) : null}
     </div>
   )

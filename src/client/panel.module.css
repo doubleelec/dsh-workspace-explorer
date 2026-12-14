@@ -211,7 +211,13 @@
 .dshwe-md-imgblock { display: block; margin: 8px 0; border: 1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.2)); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, #222); overflow: hidden; }
 .dshwe-md-imgbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
 .dshwe-md-imgsrc { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--dsw-alias-label-secondary, #9a9a9a); }
-.dshwe-md-img { display: block; max-width: 100%; height: auto; margin: 0 auto 10px; border-radius: 8px; }
+.dshwe-md-img { display: block; max-width: 100%; height: auto; margin: 0 auto 10px; border-radius: 8px; cursor: zoom-in; }
+/* 放大查看层(内嵌图片/Mermaid 共用,Portal 到 body 全屏) */
+.dshwe-zoom { position: fixed; inset: 0; z-index: 9999; background: rgba(10, 10, 12, .82); display: flex; align-items: center; justify-content: center; overflow: auto; padding: 48px 24px 24px; cursor: zoom-out; box-sizing: border-box; }
+.dshwe-zoom-hint { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,.75); font-size: 12px; background: rgba(0,0,0,.45); padding: 4px 12px; border-radius: 999px; pointer-events: none; z-index: 1; }
+.dshwe-zoom-img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 8px; }
+.dshwe-zoom-svg { display: block; max-width: calc(100vw - 48px); max-height: calc(100vh - 72px); overflow: auto; }
+.dshwe-zoom-svg svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 72px); }
 .dshwe-md-imgerr { color: var(--dsw-alias-state-error-primary, #e5484d); padding-bottom: 8px; }
 /* ---- Mermaid 图表块(点击才渲染;默认适应宽度看全貌,一键切实际尺寸看细节) ---- */
 .dshwe-mm { margin: 8px 0; border: 1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.2)); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, #222); overflow: hidden; }

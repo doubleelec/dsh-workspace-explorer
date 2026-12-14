@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.7] - 2026-12-11
+
+- **内嵌图路径与一键放大** — 图片占位框直接显示解析后的原图路径（替代文本收进悬停提示）；内嵌图片（点图或「放大图片」）与 Mermaid 图表（「放大」）均可全屏放大查看,Esc 或点任意处关闭,SVG 矢量放大不糊 / Embedded-image frames now show the resolved source path (alt text moves to the hover title); embedded images and Mermaid diagrams open a fullscreen zoom view (Esc or click to close), with SVG staying crisp.
+
 ## [0.13.6] - 2026-12-11
 
 - **Markdown 内嵌图片** — `![alt](path)` 在渲染视图中显示为边框占位条（同 Mermaid 块样式）,点「渲染图片」才经媒体路由加载（相对路径以 md 所在目录为基）;越界/不支持类型回退纯文本 alt,可隐藏/重试 / Embedded Markdown images render as framed placeholders (like Mermaid blocks); “Render image” loads them via the media route (relative paths resolve against the md file's directory); unresolvable refs fall back to plain alt text, with hide/retry.
