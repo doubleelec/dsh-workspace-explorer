@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, mediaFileUrl, mediaTypeOf, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, visibleEntries } from './format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sessionFileAddressLocal, visibleEntries } from './format'
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
@@ -66,6 +66,8 @@ const DICTS: Record<string, Record<string, string>> = {
     'mermaid.render': '渲染图表', 'mermaid.loading': '图表加载中…',
     'mermaid.source': '看源码', 'mermaid.diagram': '看图表', 'mermaid.fit': '适应宽度', 'mermaid.full': '实际尺寸',
     'mermaid.retry': '重试', 'mermaid.fail': '图表渲染失败: ',
+    'md.image': '图片', 'md.image.render': '渲染图片', 'md.image.loading': '图片加载中…',
+    'md.image.retry': '重试', 'md.image.hide': '隐藏图片', 'md.image.fail': '图片加载失败（路径不存在或不在工作区内）',
     'preview.empty': '还没有预览。点击任意文件行，即可在这里查看。',
     'resize.tip': '左下角拖拽调整大小，双击恢复自动',
     'settings.title': '面板设置', 'settings.general': '通用',
@@ -122,6 +124,8 @@ const DICTS: Record<string, Record<string, string>> = {
     'mermaid.render': 'Render diagram', 'mermaid.loading': 'Loading diagram…',
     'mermaid.source': 'Source', 'mermaid.diagram': 'Diagram', 'mermaid.fit': 'Fit width', 'mermaid.full': 'Actual size',
     'mermaid.retry': 'Retry', 'mermaid.fail': 'Diagram render failed: ',
+    'md.image': 'Image', 'md.image.render': 'Render image', 'md.image.loading': 'Loading image…',
+    'md.image.retry': 'Retry', 'md.image.hide': 'Hide image', 'md.image.fail': 'Image failed to load (missing or outside the workspace)',
     'preview.empty': 'No preview yet. Click any file row to view it here.',
     'resize.tip': 'Drag from the corner to resize, double-click to reset',
     'settings.title': 'Panel settings', 'settings.general': 'General',
@@ -328,15 +332,59 @@ function iconFor(entry: WsEntry, open: boolean): React.ReactNode {
 }
 
 // ---------- Markdown 渲染视图(React 元素构建,无 innerHTML,XSS 安全) ----------
-function renderMdInline(nodes: MdInline[], keyPrefix: string): React.ReactNode[] {
+// 上下文:md 文件的工作区根 + 工作区相对路径(内嵌图相对路径以 md 所在目录为基解析)
+interface MdRenderCtx { root: string; mdRel: string }
+
+/** md 内嵌图片块:与 Mermaid 块同款——带边框占位条,点「渲染图片」才真正发请求加载,
+ *  失败保留在框内可重试。「隐藏图片」收回占位条(不销毁框)。src 仅在点击后挂上 <img>,
+ *  外链原样、相对路径经 media 路由;解析不出(越界/不支持类型/file: 等)回退纯文本 alt。 */
+function MdImageBlock(props: { alt: string; rawSrc: string; ctx: MdRenderCtx }) {
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const resolved = resolveEmbeddedMediaRel(props.rawSrc, props.ctx.mdRel)
+  if (resolved === null) return <span className={C('dshwe-md-link')}>{props.alt !== '' ? props.alt : props.rawSrc}</span>
+  const displayRel = isExternalEmbeddedSrc(resolved) ? resolved : resolved
+  const imgSrc = isExternalEmbeddedSrc(resolved) ? resolved : mediaFileUrl(props.ctx.root, resolved)
+  const meta = FILE_META[extOf(displayRel)] ?? DEFAULT_META
+  return (
+    <span className={C('dshwe-md-imgblock')}>
+      <span className={C('dshwe-md-imgbar')}>
+        <FileSvg color={meta[0]} glyph={GLYPHS.image} />
+        <span className={C('dshwe-md-imgsrc')} title={displayRel}>{props.alt !== '' ? props.alt : displayRel}</span>
+        {!loaded ? (
+          <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setFailed(false); setLoaded(true); setAttempt((a) => a + 1) }}>
+            {failed ? tr('md.image.retry') : tr('md.image.render')}
+          </button>
+        ) : (
+          <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setLoaded(false); setFailed(false) }}>{tr('md.image.hide')}</button>
+        )}
+      </span>
+      {loaded ? (
+        failed ? (
+          <span className={C(C('dshwe-note') + ' ' + C('dshwe-md-imgerr'))}>{tr('md.image.fail')}{props.alt !== '' ? ` — ${props.alt}` : ''}</span>
+        ) : (
+          <img key={attempt} className={C('dshwe-md-img')} src={imgSrc} alt={props.alt} loading="lazy"
+            onError={() => setFailed(true)} />
+        )
+      ) : null}
+    </span>
+  )
+}
+
+function renderMdInline(nodes: MdInline[], keyPrefix: string, ctx: MdRenderCtx | null): React.ReactNode[] {
   return nodes.map((n, i) => {
     const key = `${keyPrefix}-${i}`
     if (n.t === 'text') return <Fragment key={key}>{n.text}</Fragment>
     if (n.t === 'code') return <code key={key} className={C('dshwe-md-code')}>{n.text}</code>
     if (n.t === 'link') return <span key={key} className={C('dshwe-md-link')}>{n.text}</span>
-    if (n.t === 'b') return <strong key={key}>{renderMdInline(n.children, key)}</strong>
-    if (n.t === 'i') return <em key={key}>{renderMdInline(n.children, key)}</em>
-    return <s key={key}>{renderMdInline(n.children, key)}</s>
+    if (n.t === 'img') {
+      if (ctx === null) return <span key={key} className={C('dshwe-md-link')}>{n.alt !== '' ? n.alt : n.src}</span>
+      return <MdImageBlock key={key} alt={n.alt} rawSrc={n.src} ctx={ctx} />
+    }
+    if (n.t === 'b') return <strong key={key}>{renderMdInline(n.children, key, ctx)}</strong>
+    if (n.t === 'i') return <em key={key}>{renderMdInline(n.children, key, ctx)}</em>
+    return <s key={key}>{renderMdInline(n.children, key, ctx)}</s>
   })
 }
 // ---------- Mermaid 图表块:点击才从 CDN 懒加载渲染,失败回落源码 ----------
@@ -423,37 +471,37 @@ function MermaidBlock(props: { code: string; idKey: string }) {
     </div>
   )
 }
-function renderMdBlocks(nodes: MdNode[], keyPrefix: string): React.ReactNode[] {
+function renderMdBlocks(nodes: MdNode[], keyPrefix: string, ctx: MdRenderCtx | null = null): React.ReactNode[] {
   return nodes.map((n, i) => {
     const key = `${keyPrefix}-${i}`
     if (n.t === 'h') {
       const Tag = `h${n.level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
-      return <Tag key={key} className={C('dshwe-md-h') + ` ${C('dshwe-md-h' + n.level)}`}>{renderMdInline(n.inline, key)}</Tag>
+      return <Tag key={key} className={C('dshwe-md-h') + ` ${C('dshwe-md-h' + n.level)}`}>{renderMdInline(n.inline, key, ctx)}</Tag>
     }
-    if (n.t === 'p') return <p key={key} className={C('dshwe-md-p')}>{renderMdInline(n.inline, key)}</p>
+    if (n.t === 'p') return <p key={key} className={C('dshwe-md-p')}>{renderMdInline(n.inline, key, ctx)}</p>
     if (n.t === 'code') {
       if (isMermaidLang(n.lang)) return <MermaidBlock key={key} code={n.text} idKey={key} />
       return <pre key={key} className={C('dshwe-md-pre')}>{n.lang !== '' ? <span className={C('dshwe-md-lang')}>{n.lang}</span> : null}<code>{n.text}</code></pre>
     }
-    if (n.t === 'quote') return <blockquote key={key} className={C('dshwe-md-quote')}>{renderMdBlocks(n.children, key)}</blockquote>
+    if (n.t === 'quote') return <blockquote key={key} className={C('dshwe-md-quote')}>{renderMdBlocks(n.children, key, ctx)}</blockquote>
     if (n.t === 'hr') return <hr key={key} className={C('dshwe-md-hr')} />
     if (n.t === 'ul') {
-      return <ul key={key} className={C('dshwe-md-ul')}>{n.items.map((it, j) => <li key={`${key}-${j}`}>{renderMdInline(it, `${key}-${j}`)}</li>)}</ul>
+      return <ul key={key} className={C('dshwe-md-ul')}>{n.items.map((it, j) => <li key={`${key}-${j}`}>{renderMdInline(it, `${key}-${j}`, ctx)}</li>)}</ul>
     }
     if (n.t === 'ol') {
-      return <ol key={key} className={C('dshwe-md-ol')} start={n.start}>{n.items.map((it, j) => <li key={`${key}-${j}`}>{renderMdInline(it, `${key}-${j}`)}</li>)}</ol>
+      return <ol key={key} className={C('dshwe-md-ol')} start={n.start}>{n.items.map((it, j) => <li key={`${key}-${j}`}>{renderMdInline(it, `${key}-${j}`, ctx)}</li>)}</ol>
     }
     if (n.t === 'task') {
       return <ul key={key} className={C('dshwe-md-task')}>{n.items.map((it, j) => (
-        <li key={`${key}-${j}`}><span className={C('dshwe-md-check') + (n.checked[j] ? ` ${C('dshwe-md-check-on')}` : '')} aria-hidden="true">{n.checked[j] ? '✓' : ''}</span>{renderMdInline(it, `${key}-${j}`)}</li>
+        <li key={`${key}-${j}`}><span className={C('dshwe-md-check') + (n.checked[j] ? ` ${C('dshwe-md-check-on')}` : '')} aria-hidden="true">{n.checked[j] ? '✓' : ''}</span>{renderMdInline(it, `${key}-${j}`, ctx)}</li>
       ))}</ul>
     }
     // table
     return (
       <div key={key} className={C('dshwe-md-tablewrap')}>
         <table className={C('dshwe-md-table')}>
-          <thead><tr>{n.head.map((c, j) => <th key={`${key}-h${j}`}>{renderMdInline(c, `${key}-h${j}`)}</th>)}</tr></thead>
-          <tbody>{n.rows.map((r, j) => <tr key={`${key}-r${j}`}>{r.map((c, k) => <td key={`${key}-r${j}c${k}`}>{renderMdInline(c, `${key}-r${j}c${k}`)}</td>)}</tr>)}</tbody>
+          <thead><tr>{n.head.map((c, j) => <th key={`${key}-h${j}`}>{renderMdInline(c, `${key}-h${j}`, ctx)}</th>)}</tr></thead>
+          <tbody>{n.rows.map((r, j) => <tr key={`${key}-r${j}`}>{r.map((c, k) => <td key={`${key}-r${j}c${k}`}>{renderMdInline(c, `${key}-r${j}c${k}`, ctx)}</td>)}</tr>)}</tbody>
         </table>
       </div>
     )
@@ -874,7 +922,7 @@ function FileTabBody(props: TabPropsLike) {
         onChange={(e) => setState((prev) => ({ ...prev, editContent: e.target.value, dirty: true }))} />
     )
   } else if (mdRendered && mdView === 'rendered') {
-    contentArea = <div ref={mdRef} className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), target.rel)}</div>
+    contentArea = <div ref={mdRef} className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), target.rel, { root: target.root, mdRel: target.rel })}</div>
   } else if (htmlRendered && htmlView === 'rendered') {
     contentArea = <iframe className={C('dshwe-html')} sandbox="" srcDoc={d?.content ?? ''} title={name} referrerPolicy="no-referrer" />
   } else {
@@ -1982,7 +2030,7 @@ function Panel(props: {
           spellCheck={false} />
       )
     } else if (mdRendered && mdView === 'rendered') {
-      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel)}</div>
+      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: root ?? '', mdRel: preview.entry.rel })}</div>
     } else if (htmlRendered && htmlView === 'rendered') {
       // 简单 HTML 渲染:sandbox 空(禁脚本/同源/表单/顶层跳转)只做静态展示,无清洗器依赖
       contentArea = <iframe className={C('dshwe-html')} sandbox="" srcDoc={d?.content ?? ''} title={preview.entry.name} referrerPolicy="no-referrer" />

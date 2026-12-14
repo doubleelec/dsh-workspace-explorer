@@ -26,12 +26,14 @@ export type MdInline =
   | { t: 's'; children: MdInline[] }
   | { t: 'code'; text: string }
   | { t: 'link'; text: string }
+  | { t: 'img'; src: string; alt: string }
 
-const INLINE_RULES: Array<{ re: RegExp; kind: 'b' | 'i' | 's' | 'code' | 'link' }> = [
+const INLINE_RULES: Array<{ re: RegExp; kind: 'b' | 'i' | 's' | 'code' | 'link' | 'img' }> = [
   { re: /(`[^`\n]+`)/, kind: 'code' },
   { re: /(\*\*[^*\n]+\*\*|__[^_\n]+__)/, kind: 'b' },
   { re: /(\*[^*\n]+\*|_[^_\n]+_)/, kind: 'i' },
   { re: /(~~[^~\n]+~~)/, kind: 's' },
+  { re: /(!\[[^\]\n]*\]\([^)\n]+\))/, kind: 'img' },
   { re: /(\[[^\]\n]+\]\([^)\n]+\))/, kind: 'link' },
 ]
 
@@ -56,6 +58,9 @@ export function parseInline(src: string): MdInline[] {
     const inner = earliest.inner
     if (earliest.kind === 'code') {
       out.push({ t: 'code', text: inner.slice(1, -1) })
+    } else if (earliest.kind === 'img') {
+      const m = /^!\[([^\]\n]*)\]\(([^)\n]+)\)$/.exec(inner)
+      out.push(m ? { t: 'img', src: m[2].trim(), alt: m[1] } : { t: 'text', text: inner })
     } else if (earliest.kind === 'link') {
       const m = /^\[([^\]\n]+)\]\(([^)\n]+)\)$/.exec(inner)
       out.push(m ? { t: 'link', text: `${m[1]} (${m[2]})` } : { t: 'text', text: inner })

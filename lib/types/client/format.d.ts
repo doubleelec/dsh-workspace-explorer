@@ -43,6 +43,18 @@ export declare function relFromAbs(root: string, abs: string): string | undefine
 export declare function mediaTypeOf(name: string): string | undefined;
 /** 媒体文件路由(绝对路径,与文本接口 api() 的 /dsh-we/api/* 同形);页面 <base href="./"> 下相对路径会落到站点根而非插件路由。 */
 export declare function mediaFileUrl(root: string, rel: string): string;
+/**
+ * Markdown 内嵌图片 src → 可直接放进 <img> 的地址(纯函数,供渲染层与单测共用)。
+ * - http(s)://、//、data:(大小写不敏感)外链原样返回;
+ * - 相对路径以 md 工作区相对路径(mdRel)所在目录为基:归一化 `.`/`..` 段,
+ *   越出工作区根返回 null,decode 后须命中 mediaTypeOf;
+ * - 空串、根路径/反斜杠开头、任何 scheme(file:、C: 等)一律 null——
+ *   调用方据此回退纯文本 alt,不会拼出可外跳地址。
+ * 返回值是已归一的 rel 或原样外链;工作区外链由 mediaFileUrl(root, rel) 拼装。
+ */
+export declare function resolveEmbeddedMediaRel(src: string, mdRel: string): string | null;
+/** resolveEmbeddedMediaRel 的结果是否外链(http(s)://、//、data:),原样可放进 <img src>;否则为工作区相对路径,须经 mediaFileUrl 拼装。 */
+export declare function isExternalEmbeddedSrc(resolved: string): boolean;
 /** 1-based 行号 → 0-based 页号(与 peek 分页 pageSize 对齐)。 */
 export declare function pageForLine(line: number, pageSize: number): number;
 export interface ChangesReviewCoordinates {

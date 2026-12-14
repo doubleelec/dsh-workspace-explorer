@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.6] - 2026-12-11
+
+- **Markdown 内嵌图片** — `![alt](path)` 在渲染视图中显示为边框占位条（同 Mermaid 块样式）,点「渲染图片」才经媒体路由加载（相对路径以 md 所在目录为基）;越界/不支持类型回退纯文本 alt,可隐藏/重试 / Embedded Markdown images render as framed placeholders (like Mermaid blocks); “Render image” loads them via the media route (relative paths resolve against the md file's directory); unresolvable refs fall back to plain alt text, with hide/retry.
+
 ## [0.13.5] - 2026-12-11
 
 - **图片可放大看原图** — 双击在「适应宽度」与「原图尺寸」之间切换（原尺寸由外层滚动条承接），单击在新标签页打开原图；不引任何缩放库 / Images can be inspected at native size: double-click toggles fit/original (original size scrolls in the wrapper), single-click opens the original in a new tab; no zoom library added.

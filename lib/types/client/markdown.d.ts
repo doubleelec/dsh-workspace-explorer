@@ -57,6 +57,10 @@ export type MdInline = {
 } | {
     t: 'link';
     text: string;
+} | {
+    t: 'img';
+    src: string;
+    alt: string;
 };
 /** 解析行内格式,返回 inline 节点数组。 */
 export declare function parseInline(src: string): MdInline[];

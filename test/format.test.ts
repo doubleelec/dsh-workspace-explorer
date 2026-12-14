@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, normPath, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, splitDiffRows } from '../src/client/format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, normPath, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sessionFileAddressLocal, splitDiffRows } from '../src/client/format'
 
 describe('fmtSize', () => {
   it('renders bytes under 1KB', () => {
@@ -272,5 +272,46 @@ describe('normPath', () => {
     expect(normPath('D:\\Ws\\Proj\\')).toBe('d:/ws/proj')
     expect(normPath('D:/Ws/Proj')).toBe('d:/ws/proj')
     expect(normPath('d:/ws/proj/')).toBe('d:/ws/proj')
+  })
+})
+
+describe('resolveEmbeddedMediaRel', () => {
+  it('resolves relative paths against the md directory', () => {
+    expect(resolveEmbeddedMediaRel('img/a.png', 'docs/guide.md')).toBe('docs/img/a.png')
+    expect(resolveEmbeddedMediaRel('./a.png', 'docs/guide.md')).toBe('docs/a.png')
+    expect(resolveEmbeddedMediaRel('../a.png', 'docs/guide.md')).toBe('a.png')
+    expect(resolveEmbeddedMediaRel('a.png', 'guide.md')).toBe('a.png')
+    expect(resolveEmbeddedMediaRel('sub//a.png', 'docs/guide.md')).toBe('docs/sub/a.png')
+  })
+
+  it('decodes percent-encoded segments before the media check', () => {
+    expect(resolveEmbeddedMediaRel('img/my%20pic.png', 'docs/guide.md')).toBe('docs/img/my pic.png')
+  })
+
+  it('returns external URLs unchanged', () => {
+    expect(resolveEmbeddedMediaRel('https://x.y/a.png', 'docs/guide.md')).toBe('https://x.y/a.png')
+    expect(resolveEmbeddedMediaRel('//cdn.y/a.png', 'docs/guide.md')).toBe('//cdn.y/a.png')
+    expect(resolveEmbeddedMediaRel('data:image/png;base64,AAA', 'docs/guide.md')).toBe('data:image/png;base64,AAA')
+    expect(resolveEmbeddedMediaRel('DATA:IMAGE/PNG;BASE64,AAA', 'docs/guide.md')).toBe('DATA:IMAGE/PNG;BASE64,AAA')
+    expect(resolveEmbeddedMediaRel('<https://x.y/a.png>', 'docs/guide.md')).toBe('https://x.y/a.png')
+  })
+
+  it('rejects escapes, absolutes, schemes and non-media types', () => {
+    expect(resolveEmbeddedMediaRel('../a.png', 'guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('../../a.png', 'docs/guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('/abs/a.png', 'docs/guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('file:///C:/a.png', 'docs/guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('C:/a.png', 'docs/guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('doc.pdf.txt', 'docs/guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('a.zip', 'docs/guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('', 'docs/guide.md')).toBeNull()
+    expect(resolveEmbeddedMediaRel('noext', 'docs/guide.md')).toBeNull()
+  })
+
+  it('classifies external results for the renderer', () => {
+    expect(isExternalEmbeddedSrc('https://x.y/a.png')).toBe(true)
+    expect(isExternalEmbeddedSrc('//cdn.y/a.png')).toBe(true)
+    expect(isExternalEmbeddedSrc('data:image/png;base64,AAA')).toBe(true)
+    expect(isExternalEmbeddedSrc('docs/img/a.png')).toBe(false)
   })
 })

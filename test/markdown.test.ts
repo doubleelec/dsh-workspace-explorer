@@ -32,6 +32,20 @@ describe('parseInline', () => {
     expect(parseInline('[t](https://x.y/z)')).toEqual([{ t: 'link', text: 't (https://x.y/z)' }])
   })
 
+  it('parses embedded images (with empty alt allowed)', () => {
+    expect(parseInline('![alt](img/a.png)')).toEqual([{ t: 'img', src: 'img/a.png', alt: 'alt' }])
+    expect(parseInline('![](img/a.png)')).toEqual([{ t: 'img', src: 'img/a.png', alt: '' }])
+    expect(parseInline('before ![a](b.jpg) after')).toEqual([
+      { t: 'text', text: 'before ' },
+      { t: 'img', src: 'b.jpg', alt: 'a' },
+      { t: 'text', text: ' after' },
+    ])
+  })
+
+  it('keeps image markup inside code spans literal', () => {
+    expect(parseInline('`![a](b.png)`')).toEqual([{ t: 'code', text: '![a](b.png)' }])
+  })
+
   it('keeps unbalanced markers as text', () => {
     expect(parseInline('a ** b')).toEqual([{ t: 'text', text: 'a ** b' }])
   })
@@ -42,6 +56,17 @@ describe('parseMarkdown', () => {
     const nodes = parseMarkdown('# Title\n\nbody **b**')
     expect(nodes[0]).toMatchObject({ t: 'h', level: 1 })
     expect(nodes[1]).toMatchObject({ t: 'p' })
+  })
+
+  it('parses images in headings, lists, quotes and tables', () => {
+    const h = parseMarkdown('# T ![a](b.png)')[0]
+    expect(h).toMatchObject({ t: 'h', inline: [{ t: 'text', text: 'T ' }, { t: 'img', src: 'b.png', alt: 'a' }] })
+    const ul = parseMarkdown('- ![x](y.png)')[0]
+    expect(ul).toMatchObject({ t: 'ul', items: [[{ t: 'img', src: 'y.png', alt: 'x' }]] })
+    const q = parseMarkdown('> ![x](y.png)')[0]
+    expect(q.t).toBe('quote')
+    const tbl = parseMarkdown('| a |\n|---|\n| ![p](q.png) |')[0]
+    expect(tbl).toMatchObject({ t: 'table' })
   })
 
   it('parses fenced code blocks with lang', () => {
