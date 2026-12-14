@@ -37,7 +37,8 @@ declare module 'cordis' {
 }
 /** 媒体类型表(与客户端 format.ts 的 MEDIA_TYPES 对齐):图片/PDF/音/视。 */
 export declare const MEDIA_TYPES: Record<string, string>;
-/** 解析 `Range: bytes=start-end`（仅单段）,返回 [start,end] 或 null。 */
+/** 解析 `Range: bytes=start-end`（仅单段）,返回 [start,end] 或 null。
+ *  边界:不支持多段;start>=size、suffix 为 0、size 为 0 一律 null(上层回 200 整文件)。 */
 export declare function parseRange(rangeHeader: string | undefined, size: number): {
     start: number;
     end: number;

@@ -40,15 +40,15 @@ describe('save/restore', () => {
 describe('preview open requests (takeover handoff)', () => {
   it('retains the latest request for a late-mounted Panel and notifies subscribers', () => {
     __resetPreviewStateForTest()
-    requestPreviewOpen('/ws', 'a/b.ts', 'b.ts', 42)
-    expect(getLatestPreviewOpenRequest()).toMatchObject({ root: '/ws', rel: 'a/b.ts', name: 'b.ts', size: 42 })
+    requestPreviewOpen('/ws', 'a/b.ts', 'b.ts')
+    expect(getLatestPreviewOpenRequest()).toMatchObject({ root: '/ws', rel: 'a/b.ts', name: 'b.ts' })
     const seen: string[] = []
     const off = subscribePreviewOpen((r) => { seen.push(r.rel) })
-    requestPreviewOpen('/ws', 'c.ts', 'c.ts', null)
+    requestPreviewOpen('/ws', 'c.ts', 'c.ts')
     expect(seen).toEqual(['c.ts'])
     expect(getLatestPreviewOpenRequest()?.rel).toBe('c.ts')
     off()
-    requestPreviewOpen('/ws', 'd.ts', 'd.ts', null)
+    requestPreviewOpen('/ws', 'd.ts', 'd.ts')
     expect(seen).toEqual(['c.ts'])
     __resetPreviewStateForTest()
     expect(getLatestPreviewOpenRequest()).toBe(null)

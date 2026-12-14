@@ -671,7 +671,7 @@ function FileTabBody(props: TabPropsLike) {
     if (handedOffRef.current === handoffKey) return
     handedOffRef.current = handoffKey
     hideSidebarColumn()
-    requestPreviewOpen(target.root, target.rel, basename(target.rel), null)
+    requestPreviewOpen(target.root, target.rel, basename(target.rel))
     setOpen(true)
     closeTabAfterHandoff(tabActions?.close)
     collapseSidebarIfExpanded()
@@ -1022,7 +1022,7 @@ function ReviewTabBody(props: {
     if (!cwd || rel === undefined) return
     handedOffRef.current = handoffKey
     hideSidebarColumn()
-    requestPreviewOpen(cwd, rel, basename(target.path), null)
+    requestPreviewOpen(cwd, rel, basename(target.path))
     setOpen(true)
     closeTabAfterHandoff(tabActions?.close)
     collapseSidebarIfExpanded()
@@ -1057,7 +1057,7 @@ function ReviewTabBody(props: {
     const rel = changedFileRelLocal(cwd, file.path)
     if (cwd && rel !== undefined) {
       hideSidebarColumn()
-      requestPreviewOpen(cwd, rel, basename(file.path), null)
+      requestPreviewOpen(cwd, rel, basename(file.path))
       setOpen(true)
       closeTabAfterHandoff(tabActions?.close)
       collapseSidebarIfExpanded()
@@ -1531,7 +1531,7 @@ function Panel(props: {
     if (pending !== null && pending.root === root && pending.seq > handledOpenSeqRef.current) {
       handledOpenSeqRef.current = pending.seq
       void loadPreviewPage(
-        { name: pending.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${pending.rel}`, rel: pending.rel, size: pending.size },
+        { name: pending.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${pending.rel}`, rel: pending.rel, size: null },
         0,
       )
       setTab('preview')
@@ -1635,11 +1635,11 @@ function Panel(props: {
   // 接管转交落点:右栏正文选中文件后发 PreviewOpenRequest,这里转成弹窗预览页打开。
   // Panel 挂载晚于请求时靠 latest 留存补执行;root 未就绪/不一致时不消费,等 root 就绪后补。
   const handledOpenSeqRef = useRef(0)
-  const consumeOpenRequest = useCallback((req: { root: string; rel: string; name: string; size: number | null; seq: number }): void => {
+  const consumeOpenRequest = useCallback((req: { root: string; rel: string; name: string; seq: number }): void => {
     if (req.seq <= handledOpenSeqRef.current) return
     if (root === null || req.root !== root) return
     handledOpenSeqRef.current = req.seq
-    openPreview({ name: req.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${req.rel}`, rel: req.rel, size: req.size })
+    openPreview({ name: req.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${req.rel}`, rel: req.rel, size: null })
   }, [root, loadPreviewPage])
   useEffect(() => {
     const off = subscribePreviewOpen(consumeOpenRequest)

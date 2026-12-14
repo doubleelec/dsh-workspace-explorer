@@ -163,8 +163,10 @@ function writeMediaStream(res: WsHttpResponse, abs: string, contentType: string,
   return streamMediaRange(res, abs, { start, end })
 }
 
-/** 解析 `Range: bytes=start-end`（仅单段）,返回 [start,end] 或 null。 */
+/** 解析 `Range: bytes=start-end`（仅单段）,返回 [start,end] 或 null。
+ *  边界:不支持多段;start>=size、suffix 为 0、size 为 0 一律 null(上层回 200 整文件)。 */
 export function parseRange(rangeHeader: string | undefined, size: number): { start: number; end: number } | null {
+  if (size <= 0) return null
   if (typeof rangeHeader !== 'string' || !rangeHeader.startsWith('bytes=')) return null
   const spec = rangeHeader.slice('bytes='.length).trim()
   if (spec.includes(',')) return null // 多段不支持

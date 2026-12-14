@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildTreeNodes, cfg, lineIndexCache, listDir, readGitBranch, readLinesPage, resolveRel, sniffBinary } from '../src/index'
+import { buildTreeNodes, cfg, lineIndexCache, listDir, parseRange, readGitBranch, readLinesPage, resolveRel, sniffBinary } from '../src/index'
 
 let dir: string
 
@@ -426,5 +426,39 @@ describe('api/media (streamed media + Range)', () => {
     await writeFile(join(dir, 'note.txt'), 'hello')
     expect((await callMedia('note.txt')).status).toBe(415)
     expect((await callMedia('../outside.mp4')).status).toBe(403)
+  })
+
+  it('streams a file above the old 64MB cap without buffering (no 413)', async () => {
+    // 稀疏文件占位:只验证不再因大小被拒,不实际落盘 65MB 数据。
+    const { truncate } = await import('node:fs/promises')
+    const p = join(dir, 'big.mp4')
+    await writeFile(p, Buffer.from('ftyp'))
+    await truncate(p, 65 * 1024 * 1024)
+    const whole = await callMedia('big.mp4', { Range: 'bytes=0-3' })
+    expect(whole.status).toBe(206)
+    expect(whole.headers['content-range']).toBe(`bytes 0-3/${65 * 1024 * 1024}`)
+    expect(whole.body.toString()).toBe('ftyp')
+  })
+})
+
+describe('parseRange', () => {
+  it('parses bounded, open-ended, and suffix ranges', () => {
+    expect(parseRange('bytes=4-9', 16)).toEqual({ start: 4, end: 9 })
+    expect(parseRange('bytes=4-', 16)).toEqual({ start: 4, end: 15 })
+    expect(parseRange('bytes=-6', 16)).toEqual({ start: 10, end: 15 })
+  })
+
+  it('clamps end to the last byte', () => {
+    expect(parseRange('bytes=10-999', 16)).toEqual({ start: 10, end: 15 })
+  })
+
+  it('returns null for out-of-range, empty, and malformed headers', () => {
+    expect(parseRange('bytes=16-', 16)).toBe(null)
+    expect(parseRange('bytes=99-', 16)).toBe(null)
+    expect(parseRange('bytes=-0', 16)).toBe(null)
+    expect(parseRange('bytes=0-1', 0)).toBe(null)
+    expect(parseRange('bytes=0-1,4-5', 16)).toBe(null)
+    expect(parseRange(undefined, 16)).toBe(null)
+    expect(parseRange('items=0-1', 16)).toBe(null)
   })
 })

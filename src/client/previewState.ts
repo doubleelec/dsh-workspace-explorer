@@ -67,14 +67,14 @@ export function shouldRestorePreview(saved: SavedPreviewRef | null, root: string
 // 右栏正文(FileTabBody)选型命中后把目标发到这里;Panel 订阅后转换成
 // openPreview(entry) 打开弹窗预览页。模块级最新值留存:请求到达时 Panel
 // 若尚未挂载,挂载后 effect 读最新值补执行(同会话内不丢)。
-export interface PreviewOpenRequest { root: string; rel: string; name: string; size: number | null; seq: number }
+export interface PreviewOpenRequest { root: string; rel: string; name: string; seq: number }
 
 const openListeners = new Set<(r: PreviewOpenRequest) => void>()
 let latestOpenRequest: PreviewOpenRequest | null = null
 let openSeq = 0
 
-export function requestPreviewOpen(root: string, rel: string, name: string, size: number | null): void {
-  const req: PreviewOpenRequest = { root, rel, name, size, seq: ++openSeq }
+export function requestPreviewOpen(root: string, rel: string, name: string): void {
+  const req: PreviewOpenRequest = { root, rel, name, seq: ++openSeq }
   latestOpenRequest = req
   openListeners.forEach((fn) => { try { fn(req) } catch { /* 单个订阅者抛错不阻断其余 */ } })
 }

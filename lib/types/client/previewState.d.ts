@@ -29,10 +29,9 @@ export interface PreviewOpenRequest {
     root: string;
     rel: string;
     name: string;
-    size: number | null;
     seq: number;
 }
-export declare function requestPreviewOpen(root: string, rel: string, name: string, size: number | null): void;
+export declare function requestPreviewOpen(root: string, rel: string, name: string): void;
 export declare function getLatestPreviewOpenRequest(): PreviewOpenRequest | null;
 export declare function subscribePreviewOpen(fn: (r: PreviewOpenRequest) => void): () => void;
 /** 测试用:清空记忆(生产代码勿调)。 */
