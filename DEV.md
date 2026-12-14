@@ -99,12 +99,25 @@ never needs. If `whoami` comes back unauthenticated, say so and stop —
 do not collect codes from the user. When publishing from inside the DSH
 sandbox, point the cache at the repo's `.tmp` (`$env:npm_config_cache =
 "$PWD/.tmp/npm-cache"` in that pwsh call) or the user-level cache write
-is refused by the sandbox. If a sandbox (non-TTY) publish returns `EOTP`,
-the web-auth link in its output may be masked by log redaction —
-re-run publish from a visible interactive terminal window instead:
-npm's web auth opens the browser, completes in-process after the user
-authorizes there, and the same command publishes; poll `npm view` from
-the agent side to confirm the new `latest`.
+is refused by the sandbox.
+
+Reflecting on the two consecutive releases going out, the smoothest path
+is to run publish from a **user-visible interactive terminal window**
+(second 0.13.3 and 0.13.15 both went this way): `npm publish` prints
+npm's web-auth URL, the browser completes authorization, and the same
+process continues and publishes. From inside the sandboxed shell the
+identical step fails with `EOTP` and the auth URL renders as `***`
+(log redaction) — the user cannot open it, and retrying from the
+sandbox never succeeds. So: sandbox `npm publish` is not a publish
+channel at all; launch the visible window (a one-shot script that
+`cd`s to the repo, sets the cache env var, publishes, prints the exit
+code, and waits for Enter), tell the user to authorize in the browser,
+then poll the registry from the agent side. Propagation observed
+(2026-12-14, 0.13.15): the new version appears in `versions` within
+minutes, but `dist-tags.latest` lagged several minutes behind; confirm
+on the version list first, then the dist-tag, and only then report
+done. Do not re-publish while waiting — a duplicate publish attempt
+errors on version conflict and tells you nothing new.
 
 ```powershell
 cd <repo>
@@ -120,10 +133,12 @@ npm run typecheck
 # 3) publish — stable releases go straight to `latest`, no --tag
 npm publish --registry=https://registry.npmjs.org/
 
-# 4) verify + tag the source
-npm view @doubleelec/dsh-workspace-explorer version --registry=https://registry.npmjs.org/
-git tag v0.10.1
-git push elec v0.10.1
+# 4) verify propagation, then tag the source
+#    (versions list first, then dist-tags.latest; allow several minutes)
+npm view @doubleelec/dsh-workspace-explorer versions --json --registry=https://registry.npmjs.org/ --prefer-online
+npm view @doubleelec/dsh-workspace-explorer dist-tags.latest --registry=https://registry.npmjs.org/ --prefer-online
+git tag v0.13.15
+git push origin v0.13.15
 ```
 
 Notes: version numbers stay in sync across `package.json` / `dsh.plugin.json` /
