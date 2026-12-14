@@ -7,12 +7,22 @@ Responsibility split:
 - cross-federation gateway shape is enforced in test_interface_contracts.py
 """
 
-__TEMPLATE_VERSION__ = "1.0.0"
+__TEMPLATE_VERSION__ = "1.3.0"
 # Template changelog:
+# - 1.3.0: PowerShell source-reference scan (dot-sourcing / Import-Module)
+#   in _rule_actual_dependencies — .ps1 cross-module references are checked
+#   against internal/external_depends like python imports (issue #005).
+# - 1.2.0: powershell splits out as an independent project language
+#   (python {.py}, powershell {.ps1}); a module spanning languages declares
+#   an explicit [module].governed_suffixes override (issue #005).
+# - 1.1.0: governed-suffix alignment with arch_engine.py — _actual_direct_children
+#   reads [project].language + [module].governed_suffixes (python base {.py, .ps1},
+#   explicit override wins); fixes the orphan/phantom .ps1 split (issue #005).
 # - 1.0.0 (2026-09-28): initial version stamp; no behavior change.
 
 import ast
 import fnmatch
+import re
 import tomllib
 from pathlib import Path
 
@@ -144,6 +154,39 @@ for key in _ARCH.get("module", {}).keys():
 STORAGE_ZONES: dict[str, dict] = _ARCH.get("managed_storage", {})
 
 
+# ── Governed-source suffix profile (mirrors arch_engine.py) ──────────────
+# _actual_direct_children must use the same inventory the engine orphan check uses,
+# or one side's Orphan is the other side's Phantom (issue #005):
+# language base (python {.py}, cpp C/C++ family, powershell {.ps1}) +
+# per-module [module].governed_suffixes override (replace, not union).
+CPP_SOURCE_SUFFIXES = {".c", ".cpp", ".cc", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
+PYTHON_SOURCE_SUFFIXES = {".py"}
+POWERSHELL_SOURCE_SUFFIXES = {".ps1"}
+
+_VALID_LANGUAGES = ("python", "cpp", "powershell")
+
+
+def _read_project_language() -> str:
+    lang = str(_ARCH.get("project", {}).get("language", "python")).lower()
+    return lang if lang in _VALID_LANGUAGES else "python"
+
+
+def _governed_source_suffixes(mod_toml: dict) -> set[str]:
+    lang = _read_project_language()
+    if lang == "cpp":
+        base = CPP_SOURCE_SUFFIXES
+    elif lang == "powershell":
+        base = POWERSHELL_SOURCE_SUFFIXES
+    else:
+        base = PYTHON_SOURCE_SUFFIXES
+    raw = mod_toml.get("module", {}).get("governed_suffixes", None)
+    if raw is None:
+        return set(base)
+    if isinstance(raw, list) and raw and all(isinstance(s, str) and s.startswith(".") for s in raw):
+        return set(raw)
+    return set(base)
+
+
 def _module_toml_path(module_name: str) -> Path:
     return PROJECT_ROOT / module_name / "module.toml"
 
@@ -154,11 +197,21 @@ def _load_module_toml(module_name: str) -> dict:
 
 
 def _actual_direct_children(module_name: str) -> set[str]:
-    """Direct-child inventory used by module.submodules."""
+    """Direct-child inventory used by module.submodules.
+
+    Files count as children only when their suffix is in the governed-source
+    profile for this module (language base + [module].governed_suffixes
+    override); directories always count.
+    """
     module_dir = PROJECT_ROOT / module_name
     children = set()
     if not module_dir.is_dir():
         return children
+    try:
+        mod_toml = _load_module_toml(module_name)
+    except (OSError, ValueError):
+        mod_toml = {}
+    suffixes = _governed_source_suffixes(mod_toml)
     for entry in module_dir.iterdir():
         if entry.name in IGNORED_CHILDREN:
             continue
@@ -166,7 +219,7 @@ def _actual_direct_children(module_name: str) -> set[str]:
             continue
         if _IS_GITIGNORED(entry.relative_to(PROJECT_ROOT).as_posix(), entry.is_dir()):
             continue
-        if entry.is_file() and entry.suffix == ".py":
+        if entry.is_file() and entry.suffix in suffixes:
             children.add(entry.name)
         elif entry.is_dir():
             children.add(entry.name)
@@ -290,11 +343,87 @@ def _collect_rule_files(module_name: str, child_key: str) -> list[Path]:
         return []
 
     direct_files = []
-    for py_file in sorted(target.glob("*.py")):
-        if py_file.name in {"__init__.py", "module.toml"}:
+    for child_file in sorted(target.iterdir()):
+        if not child_file.is_file():
             continue
-        direct_files.append(py_file)
+        if child_file.name in {"__init__.py", "module.toml"}:
+            continue
+        if child_file.suffix in {".py", ".ps1"}:
+            direct_files.append(child_file)
     return direct_files
+
+
+# ── PowerShell source-reference scan (dot-sourcing / Import-Module) ─────
+# Mirrors the cpp quoted-#include scan: plain-text, hermetic, no PS parser.
+# Only relative file references resolve to governed modules; bare module
+# names (installed modules, gallery) and absolute/outside paths are skipped.
+_PS_DOT_SOURCE_RE = re.compile(r"(?m)^\s*\.\s+([\"']?)([^\s\"'#;]+)\1\s*(?:#.*)?$")
+_PS_IMPORT_MODULE_RE = re.compile(r"(?im)^\s*Import-Module\s+(?:-Name\s+)?([\"']?)([^\s\"'#,;]+)\1")
+
+
+def _resolve_ps_reference(ref: str, source_file: Path) -> str | None:
+    """Resolve a .ps1 source reference to a project-relative posix path (or None)."""
+    ref = ref.strip().strip("\"'")
+    if not ref or ref.startswith("$") or ref.startswith("<"):
+        return None
+    # Absolute Windows / rooted paths and URIs are outside governance.
+    if re.match(r"(?i)^(?:[a-z]:[\\/]|\\\\|/)", ref) or "://" in ref:
+        return None
+    # Bare module names (no path separator, no .ps1) = installed/gallery modules.
+    if "/" not in ref and "\\" not in ref and not ref.lower().endswith((".ps1", ".psm1", ".psd1")):
+        return None
+    candidate = (source_file.parent / ref.replace("/", "\\")).resolve()
+    try:
+        rel = candidate.relative_to(PROJECT_ROOT.resolve()).as_posix()
+    except ValueError:
+        return None
+    if not (PROJECT_ROOT / rel).is_file():
+        return None
+    return rel
+
+
+def _scan_ps_source_references(ps_file: Path) -> set[str]:
+    """Collect project-relative paths referenced by a .ps1 file."""
+    try:
+        text = ps_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    refs = set()
+    for m in _PS_DOT_SOURCE_RE.finditer(text):
+        rel = _resolve_ps_reference(m.group(2), ps_file)
+        if rel is not None:
+            refs.add(rel)
+    for m in _PS_IMPORT_MODULE_RE.finditer(text):
+        rel = _resolve_ps_reference(m.group(2), ps_file)
+        if rel is not None:
+            refs.add(rel)
+    return refs
+
+
+def _owner_of_rel(rel_posix: str) -> str | None:
+    """Resolve the deepest owning governed module for a project-relative path."""
+    parts = tuple(Path(rel_posix).parts)
+    for module_name in sorted(ALL_MODULES, key=lambda m: -len(Path(m).parts)):
+        module_parts = tuple(Path(module_name).parts)
+        if parts[: len(module_parts)] == module_parts:
+            return module_name
+    return None
+
+
+def _classify_ps_reference(ref_owner: str | None, owner_module: str) -> tuple[str, str] | None:
+    """Classify a resolved .ps1 reference owner as internal or external.
+
+    A reference resolving inside the source module itself is cohesion, not
+    dependency: skipped. A different owner under the same top-level module is
+    intra-federation (internal); anything else is cross-federation (external).
+    """
+    if ref_owner is None:
+        return None
+    if ref_owner == owner_module:
+        return None
+    if ref_owner.split("/")[0] == owner_module.split("/")[0]:
+        return "internal", ref_owner
+    return "external", ref_owner
 
 
 def _owner_of_import(import_name: str) -> str | None:
@@ -333,9 +462,20 @@ def _classify_import(import_name: str, source_file: Path, owner_module: str) -> 
 def _rule_actual_dependencies(module_name: str, child_key: str) -> tuple[set[str], set[str]]:
     actual_internal = set()
     actual_external = set()
-    for py_file in _collect_rule_files(module_name, child_key):
-        for import_name in _scan_absolute_imports(py_file):
-            classified = _classify_import(import_name, py_file, module_name)
+    for src_file in _collect_rule_files(module_name, child_key):
+        if src_file.suffix == ".ps1":
+            for ref in _scan_ps_source_references(src_file):
+                classified = _classify_ps_reference(_owner_of_rel(ref), module_name)
+                if classified is None:
+                    continue
+                dep_kind, dep_name = classified
+                if dep_kind == "internal":
+                    actual_internal.add(dep_name)
+                else:
+                    actual_external.add(dep_name)
+            continue
+        for import_name in _scan_absolute_imports(src_file):
+            classified = _classify_import(import_name, src_file, module_name)
             if classified is None:
                 continue
             dep_kind, dep_name = classified
