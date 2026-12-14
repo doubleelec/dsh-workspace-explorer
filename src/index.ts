@@ -110,10 +110,39 @@ function writeMedia(res: WsHttpResponse, bytes: Buffer, contentType: string): vo
   res.writeHead(200, {
     'content-type': contentType,
     'content-length': String(bytes.length),
+    'accept-ranges': 'bytes',
     'cache-control': 'no-cache',
     'content-disposition': 'inline',
   })
   res.end(bytes)
+}
+
+/** 解析 `Range: bytes=start-end`（仅单段）,返回 [start,end] 或 null。 */
+function parseRange(rangeHeader: string | undefined, size: number): { start: number; end: number } | null {
+  if (typeof rangeHeader !== 'string' || !rangeHeader.startsWith('bytes=')) return null
+  const spec = rangeHeader.slice('bytes='.length).trim()
+  if (spec.includes(',')) return null // 多段不支持
+  const m = /^(\d*)-(\d*)$/.exec(spec)
+  if (!m) return null
+  const startStr = m[1] ?? ''
+  const endStr = m[2] ?? ''
+  let start: number
+  let end: number
+  if (startStr === '' && endStr === '') return null
+  if (startStr === '') {
+    // suffix range: 最后 N 字节
+    const n = Number(endStr)
+    if (!Number.isFinite(n) || n <= 0) return null
+    start = Math.max(0, size - n)
+    end = size - 1
+  } else {
+    start = Number(startStr)
+    end = endStr === '' ? size - 1 : Number(endStr)
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return null
+  if (start < 0 || end < 0 || start >= size || start > end) return null
+  end = Math.min(end, size - 1)
+  return { start, end }
 }
 
 /** @internal 把「工作区根目录 + 相对路径」解析为绝对路径,并校验 rel 不含危险段。 */
@@ -392,6 +421,24 @@ export default {
             const info = await stat(resolved.abs)
             if (!info.isFile()) return writeJson(res, { ok: false, error: 'not-file' }, 404)
             if (info.size > MEDIA_MAX_BYTES) return writeJson(res, { ok: false, error: 'too-large' }, 413)
+            const size = info.size
+            const rawRange = req.headers['range'] ?? req.headers['Range']
+            const range = parseRange(typeof rawRange === 'string' ? rawRange : undefined, size)
+            if (range !== null) {
+              const len = range.end - range.start + 1
+              const buf = Buffer.alloc(len)
+              const fh = await open(resolved.abs, 'r')
+              try { await fh.read(buf, 0, len, range.start) } finally { await fh.close() }
+              res.writeHead(206, {
+                'content-type': contentType,
+                'content-length': String(len),
+                'content-range': `bytes ${range.start}-${range.end}/${size}`,
+                'accept-ranges': 'bytes',
+                'cache-control': 'no-cache',
+                'content-disposition': 'inline',
+              })
+              return res.end(buf)
+            }
             const bytes = await readFile(resolved.abs)
             return writeMedia(res, bytes, contentType)
           } catch (err) {

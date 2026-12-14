@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.2] - 2026-12-11
+
+- **视频支持 Range** — 媒体路由支持 HTTP Range(206)与 `Accept-Ranges: bytes`,音视频控件可读时长、seek、播放在 moov 在尾部的文件上 / Media route supports HTTP Range (206) and `Accept-Ranges: bytes`, so audio/video controls can read duration, seek, and play files whose moov atom is at the end.
+
 ## [0.13.1] - 2026-12-11
 
 - **媒体文件预览** — 接管后图片/PDF/音频/视频在弹窗预览页用浏览器原生元素直接渲染（宿主新增受限 `api/media` 路由：根目录约束 + 扩展名白名单 + 64MB 上限），其余二进制仍只提示引用 / Images, PDFs, audio and video now render natively in the popup preview via a restricted host media route; other binaries stay reference-only.
