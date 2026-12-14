@@ -876,7 +876,7 @@ function FileTabBody(props: TabPropsLike) {
   return (
     <div className={C('dshwe-tabpage')}>
       <div className={C('dshwe-preview-head')}>
-        <div className={C('dshwe-preview-name')}>{name}</div>
+        <div className={C('dshwe-preview-name')} title={`${target.root.replace(/\/+$/, '')}/${target.rel}`}>{target.rel}</div>
         <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
         {isEdit ? (
           <>
@@ -1071,7 +1071,7 @@ function ReviewTabBody(props: {
   return (
     <div className={C('dshwe-tabpage')}>
       <div className={C('dshwe-preview-head')}>
-        <div className={C('dshwe-preview-name')}>{file !== undefined ? file.display : tr('review.title', { turn: coords.turn })}</div>
+        <div className={C('dshwe-preview-name')} title={file !== undefined && getSessionCwd(activeSessionId) ? `${getSessionCwd(activeSessionId)!.replace(/\/+$/, '')}/${changedFileRelLocal(getSessionCwd(activeSessionId) ?? undefined, file.path) ?? file.path}` : undefined}>{file !== undefined ? (changedFileRelLocal(getSessionCwd(activeSessionId) ?? undefined, file.path) ?? file.display) : tr('review.title', { turn: coords.turn })}</div>
         <div className={C('dshwe-preview-meta')}>{file !== undefined ? counts(file) : ''}</div>
         <button type="button" className={C('dshwe-prevbtn')} disabled={files.length === 0 || st.index <= 0}
           onClick={() => loadSeq(coords.seq, Math.max(0, st.index - 1))} title={tr('review.previous')} aria-label={tr('review.previous')}>‹</button>
@@ -1967,7 +1967,7 @@ function Panel(props: {
     pv = (
       <div className={C('dshwe-preview-tab')}>
         <div className={C('dshwe-preview-head')}>
-          <div className={C('dshwe-preview-name')}>{preview.entry.name}</div>
+          <div className={C('dshwe-preview-name')} title={root !== null && preview.entry.rel ? `${root.replace(/\/+$/, '')}/${preview.entry.rel}` : preview.entry.path}>{preview.entry.rel || preview.entry.name}</div>
           <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
           {isEdit ? (
             <>

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.4] - 2026-12-11
+
+- **预览页头显示相对路径** — 页头从文件名改为相对工作区根目录的路径,悬停提示显示绝对路径;右侧栏正文、Review 对比页、弹窗预览页三处同步 / Preview headers now show the workspace-relative path with the absolute path on hover, across the sidebar body, review comparison, and popup preview.
+
 ## [0.13.3] - 2026-12-11
 
 - **大视频流式播放** — media 路由去掉 64MB 硬上限,改为流式分块传输(整文件与每个 Range 段都不再整份进内存),大文件也能读时长、seek、播放 / Media route now streams in chunks instead of buffering whole files, and the 64MB hard cap is gone — large videos can read duration, seek, and play.
