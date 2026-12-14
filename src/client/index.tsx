@@ -211,10 +211,11 @@ interface PeekResult {
   lineCount?: number | null; startLine?: number; content?: string; hasMore?: boolean
 }
 
-/** 图片缩放:点击看原图(新标签页)、双击在「适应宽度」与「原图尺寸」之间切换。
- *  fit 态 <img> 自适应容器;full 态宽高回到自然尺寸,由外层滚动条承接溢出。 */
+/** 独立图片文件预览:适应容器双限显示;单击新标签页打开原图;双击进共用放大层
+ *  (ZoomOverlay,按屏宽放大——与 md 内嵌图/Mermaid 同一套放大行为),不再按原图
+ *  自然尺寸溢出滚动。fit 态只在预览框内自适应,不离开当前页。 */
 function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactNode {
-  const [full, setFull] = useState(false)
+  const [zoomed, setZoomed] = useState(false)
   const [broken, setBroken] = useState(false)
   if (broken) {
     return <div className={C('dshwe-media-imgwrap')}>
@@ -222,19 +223,27 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactN
     </div>
   }
   return (
-    <div className={full ? C('dshwe-media-imgwrap') + ' ' + C('dshwe-media-imgwrap-full') : C('dshwe-media-imgwrap')}>
-      <img
-        className={C('dshwe-media-img')}
-        src={src}
-        alt={alt}
-        loading="lazy"
-        onError={() => setBroken(true)}
-        onClick={(e) => { e.preventDefault(); window.open(src, '_blank', 'noopener') }}
-        onDoubleClick={() => setFull((v) => !v)}
-        title={full ? '双击恢复适应宽度 · 单击在新标签页打开原图' : '双击看原图尺寸 · 单击在新标签页打开'}
-        style={full ? { width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none' } : undefined}
-      />
-    </div>
+    <>
+      <div className={C('dshwe-media-imgwrap')}>
+        <img
+          className={C('dshwe-media-img')}
+          src={src}
+          alt={alt}
+          loading="lazy"
+          onError={() => setBroken(true)}
+          onClick={(e) => { e.preventDefault(); window.open(src, '_blank', 'noopener') }}
+          onDoubleClick={() => setZoomed(true)}
+          title="双击按屏宽放大 · 单击在新标签页打开原图"
+        />
+      </div>
+      {zoomed ? (
+        <ZoomOverlay onClose={() => setZoomed(false)}>
+          <span className={C('dshwe-zoom-imgwrap')}>
+            <img className={C('dshwe-zoom-img')} src={src} alt={alt} />
+          </span>
+        </ZoomOverlay>
+      ) : null}
+    </>
   )
 }
 

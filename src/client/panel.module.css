@@ -216,7 +216,7 @@
 .dshwe-zoom { position: fixed; inset: 0; z-index: 9999; background: rgba(10, 10, 12, .82); display: flex; align-items: center; justify-content: center; overflow: auto; padding: 48px 24px 24px; cursor: zoom-out; box-sizing: border-box; }
 .dshwe-zoom-hint { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,.75); font-size: 12px; background: rgba(0,0,0,.45); padding: 4px 12px; border-radius: 999px; pointer-events: none; z-index: 1; }
 .dshwe-zoom-img { width: 100%; height: auto; border-radius: 8px; }
-.dshwe-zoom-imgwrap { width: min(1200px, 100%); margin: auto; }
+.dshwe-zoom-imgwrap { width: 100%; margin: auto; }
 .dshwe-zoom-svg { display: block; max-width: calc(100vw - 48px); max-height: calc(100vh - 72px); overflow: auto; }
 .dshwe-zoom-svg svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 72px); }
 .dshwe-md-imgerr { color: var(--dsw-alias-state-error-primary, #e5484d); padding-bottom: 8px; }
@@ -242,9 +242,7 @@
 /* ---- HTML 渲染视图(sandbox iframe 静态展示,占满预览区) ---- */
 .dshwe-html { flex: 1; min-height: 0; align-self: stretch; width: auto; border: 0; background: #fff; border-radius: 10px; margin: 2px 12px 10px; }
 .dshwe-media-imgwrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; margin: 6px 12px 10px; }
-.dshwe-media-imgwrap-full { overflow: auto; align-items: flex-start; justify-content: flex-start; }
 .dshwe-media-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; background: transparent; cursor: zoom-in; }
-.dshwe-media-imgwrap-full .dshwe-media-img { cursor: zoom-out; }
 .dshwe-media-pdf { flex: 1; min-height: 0; align-self: stretch; width: auto; border: 0; border-radius: 10px; margin: 2px 12px 10px; background: #fff; }
 .dshwe-media-av { flex: none; align-self: center; max-width: calc(100% - 24px); margin: 10px 12px; border-radius: 10px; }
 .dshwe-preview-actions { display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; flex: none; }
