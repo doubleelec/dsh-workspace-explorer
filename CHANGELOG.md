@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.11] - 2026-12-11
+
+- **修复单图与 Mermaid 放大尺寸** — 独立图片单击直接进按屏宽放大的覆盖层（新标签页改 Ctrl/中键点击，单击/双击不再互相抢触发）、覆盖层图片容器改为撑满可用宽度；Mermaid 克隆剥掉固定宽高属性只留 viewBox 按屏宽放大（原先画布变大、图按原始像素反而显小），图面补放大光标并可直接点图进放大层 / Fixed standalone-image and Mermaid zoom sizing: a single click now opens the viewport-width overlay (new tab moves to Ctrl/middle click, so single/double clicks no longer race) and the overlay image wrapper fills the available width; Mermaid clones drop their fixed width/height (viewBox only) so they scale to screen width instead of staying tiny on a bigger canvas, and the diagram surface gains a zoom-in cursor and click-to-zoom.
+
 ## [0.13.10] - 2026-12-11
 
 - **放大行为统一到按屏宽** — 独立图片文件双击不再按原图自然尺寸溢出滚动，改走与 md 内嵌图、Mermaid 共用的全屏放大层（按视口宽度铺满、超高纵向滚动、点/Esc 关闭）；md 放大去掉 1200px 宽度上限 / Zoom sizing unified to viewport width: standalone images no longer overflow at native size on double-click — they open the shared fullscreen overlay (viewport-width, vertical scroll, click/Esc to close) used by embedded images and Mermaid; the embedded-image 1200px width cap is removed.

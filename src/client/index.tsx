@@ -211,9 +211,10 @@ interface PeekResult {
   lineCount?: number | null; startLine?: number; content?: string; hasMore?: boolean
 }
 
-/** 独立图片文件预览:适应容器双限显示;单击新标签页打开原图;双击进共用放大层
- *  (ZoomOverlay,按屏宽放大——与 md 内嵌图/Mermaid 同一套放大行为),不再按原图
- *  自然尺寸溢出滚动。fit 态只在预览框内自适应,不离开当前页。 */
+/** 独立图片文件预览:适应容器双限显示;单击进共用放大层(ZoomOverlay,按屏宽放大
+ *  ——与 md 内嵌图/Mermaid 同一套放大行为,点任意处/Esc 关闭),不再按原图自然
+ *  尺寸溢出滚动;中键/ctrl+点击在新标签页打开原图(保留原能力,不与单击放大抢)。
+ *  fit 态只在预览框内自适应,不离开当前页。 */
 function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactNode {
   const [zoomed, setZoomed] = useState(false)
   const [broken, setBroken] = useState(false)
@@ -231,9 +232,12 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactN
           alt={alt}
           loading="lazy"
           onError={() => setBroken(true)}
-          onClick={(e) => { e.preventDefault(); window.open(src, '_blank', 'noopener') }}
+          onClick={(e) => {
+            if (e.button !== 0 || e.ctrlKey || e.metaKey) { e.preventDefault(); window.open(src, '_blank', 'noopener'); return }
+            setZoomed(true)
+          }}
           onDoubleClick={() => setZoomed(true)}
-          title="双击按屏宽放大 · 单击在新标签页打开原图"
+          title="点击按屏宽放大 · Ctrl/中键点击在新标签页打开原图"
         />
       </div>
       {zoomed ? (
@@ -505,10 +509,15 @@ function MermaidBlock(props: { code: string; idKey: string }) {
       })
       .catch((err) => { setErrMsg(String((err as Error)?.message ?? err)); setState('error') })
   }
-  // 放大:把已渲染的 svg 克隆进全屏层(零尺寸回落源码),不二次走 mermaid.run
+  // 放大:把已渲染的 svg 克隆进全屏层(零尺寸回落源码),不二次走 mermaid.run。
+  // 剥掉根 svg 的固定 width/height/max-width(只留 viewBox)——否则克隆体按原始
+  // 像素渲染,画布变大图反显小(CSS width:100% 压不过呈现属性需显式处理)。
   const openZoom = (): void => {
     const svg = hostRef.current?.querySelector('svg')
-    setZoomSvg(svg ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox') ?? ''}">${(svg.innerHTML ?? '').replace(/\sstyle="[^"]*"/g, '')}</svg>` : '')
+    if (!svg) { setZoomSvg(''); setZoomed(true); return }
+    const viewBox = svg.getAttribute('viewBox') ?? ''
+    const inner = (svg.innerHTML ?? '').replace(/\sstyle="[^"]*"/g, '')
+    setZoomSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${inner}</svg>`)
     setZoomed(true)
   }
   // 切换文件时重置(同一组件复用 idKey 变化即新图表)
@@ -536,7 +545,9 @@ function MermaidBlock(props: { code: string; idKey: string }) {
         )}
       </div>
       {state === 'error' ? <div className={C('dshwe-note dshwe-note-err')}>{tr('mermaid.fail')}{errMsg}</div> : null}
-      <div ref={hostRef} className={C('dshwe-mm-svg')} style={{ display: (state === 'rendering' || state === 'ok') && !showSource ? undefined : 'none' }}>
+      <div ref={hostRef} className={C('dshwe-mm-svg')} style={{ display: (state === 'rendering' || state === 'ok') && !showSource ? undefined : 'none' }}
+        onClick={() => { if (state === 'ok' && !showSource) openZoom() }}
+        title={state === 'ok' && !showSource ? tr('mermaid.zoom') : undefined}>
         <div ref={codeRef} className="mermaid">{props.code}</div>
       </div>
       {(state === 'idle' || state === 'error' || (state === 'ok' && showSource)) ? (
