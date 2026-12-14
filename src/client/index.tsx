@@ -14,7 +14,7 @@ import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, chang
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
-import { isMermaidLang, loadMermaid } from './mermaid'
+import { cloneZoomSvg, isMermaidLang, loadMermaid } from './mermaid'
 import { autoPopupHeight, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from './popupLayout'
 import pkg from '../../package.json'
 import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
@@ -509,15 +509,13 @@ function MermaidBlock(props: { code: string; idKey: string }) {
       })
       .catch((err) => { setErrMsg(String((err as Error)?.message ?? err)); setState('error') })
   }
-  // 放大:把已渲染的 svg 克隆进全屏层(零尺寸回落源码),不二次走 mermaid.run。
-  // 剥掉根 svg 的固定 width/height/max-width(只留 viewBox)——否则克隆体按原始
-  // 像素渲染,画布变大图反显小(CSS width:100% 压不过呈现属性需显式处理)。
+  // 放大:把已渲染的 svg 整段 outerHTML 克隆进全屏层(零尺寸回落源码),不二次
+  // 走 mermaid.run。cloneZoomSvg 原样返回——节点定位/label 排版大量靠内联
+  // style,剥 style(0.13.11)会当场乱套;根 width/height 原样保留,由放大层
+  // CSS 的 max-width 规则统一限宽,不碰图内部任何结构。
   const openZoom = (): void => {
     const svg = hostRef.current?.querySelector('svg')
-    if (!svg) { setZoomSvg(''); setZoomed(true); return }
-    const viewBox = svg.getAttribute('viewBox') ?? ''
-    const inner = (svg.innerHTML ?? '').replace(/\sstyle="[^"]*"/g, '')
-    setZoomSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${inner}</svg>`)
+    setZoomSvg(svg ? cloneZoomSvg(svg.outerHTML) : '')
     setZoomed(true)
   }
   // 切换文件时重置(同一组件复用 idKey 变化即新图表)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildMermaidInitConfig, isMermaidLang, MERMAID_CDN_URLS, __resetMermaidCacheForTest } from '../src/client/mermaid'
+import { cloneZoomSvg } from '../src/client/mermaid'
 
 describe('isMermaidLang', () => {
   it('matches mermaid case-insensitively', () => {
@@ -50,5 +51,27 @@ describe('buildMermaidInitConfig', () => {
     expect(cfg.flowchart.useMaxWidth).toBe(false)
     expect(cfg.sequence.useMaxWidth).toBe(false)
     expect(cfg.sequence.actorFontFamily).toContain('PingFang SC')
+  })
+})
+
+describe('cloneZoomSvg', () => {
+  // 回归(0.13.11→0.13.12):放大克隆绝不能剥内联 style——mermaid 节点定位/
+  // label 排版全靠它,剥了 style 数立刻归零、图当场乱套。
+  const sample = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" width="200" height="120">'
+    + '<g class="node" transform="translate(100,50)" style="cursor:pointer">'
+    + '<rect x="-40" y="-20" width="80" height="40" style="fill:#1f6feb"></rect>'
+    + '<foreignObject width="80" height="40"><div xmlns="http://www.w3.org/1999/xhtml" style="display:table-cell">A</div></foreignObject>'
+    + '</g></svg>'
+
+  it('returns the SVG unchanged (styles and root attrs preserved)', () => {
+    const out = cloneZoomSvg(sample)
+    expect(out).toBe(sample)
+    expect((out.match(/\sstyle="/g) ?? []).length).toBe(3)
+    expect(out).toContain('viewBox="0 0 200 120"')
+    expect(out).toContain('width="200"')
+  })
+
+  it('passes empty input through', () => {
+    expect(cloneZoomSvg('')).toBe('')
   })
 })

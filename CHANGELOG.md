@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.12] - 2026-12-11
+
+- **修复 Mermaid 放大乱套** — 0.13.11 克隆时用正则删掉 SVG 内部全部内联 `style=`，而 mermaid 节点定位与 label 排版全靠内联样式，放大后图当场错乱。改为整段 outerHTML 原样克隆（样式与根宽高全保留），放大层只以 CSS `max-width:100%` 与预览区同一套规则限宽，不碰图内部结构；回归测试锁定「克隆后 style 计数不变」 / Fixed scrambled Mermaid zoom: 0.13.11 stripped every inline `style=` from the cloned SVG, but Mermaid's node placement and label layout live in those inline styles. The zoom now clones the full outerHTML untouched (styles and root size preserved) and the overlay only caps width via the same CSS fit rule as the inline preview; a regression test locks in style preservation.
+
 ## [0.13.11] - 2026-12-11
 
 - **修复单图与 Mermaid 放大尺寸** — 独立图片单击直接进按屏宽放大的覆盖层（新标签页改 Ctrl/中键点击，单击/双击不再互相抢触发）、覆盖层图片容器改为撑满可用宽度；Mermaid 克隆剥掉固定宽高属性只留 viewBox 按屏宽放大（原先画布变大、图按原始像素反而显小），图面补放大光标并可直接点图进放大层 / Fixed standalone-image and Mermaid zoom sizing: a single click now opens the viewport-width overlay (new tab moves to Ctrl/middle click, so single/double clicks no longer race) and the overlay image wrapper fills the available width; Mermaid clones drop their fixed width/height (viewBox only) so they scale to screen width instead of staying tiny on a bigger canvas, and the diagram surface gains a zoom-in cursor and click-to-zoom.

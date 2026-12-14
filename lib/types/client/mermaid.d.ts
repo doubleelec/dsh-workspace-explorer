@@ -37,4 +37,11 @@ export declare function buildMermaidInitConfig(theme: string): Record<string, un
 export declare function loadMermaid(): Promise<MermaidApi>;
 /** 测试/调试用:清空单例(生产代码勿调)。 */
 export declare function __resetMermaidCacheForTest(): void;
+/**
+ * 放大克隆:整段 outerHTML 原样返回(0.13.12)——mermaid 节点定位/label 排版
+ * 大量靠内联 style,剥 style(0.13.11 的做法)会当场乱套;根 width/height 原样
+ * 保留,放大层 CSS 的 max-width 规则统一限宽,不碰图内部结构。
+ * 纯函数(字符串进出),供单测锁定「样式计数不变」这条回归。
+ */
+export declare function cloneZoomSvg(outerHTML: string): string;
 export {};
