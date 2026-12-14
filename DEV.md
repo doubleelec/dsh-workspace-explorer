@@ -91,12 +91,21 @@ with `npm config get '@doubleelec:registry'`; without it, downstream `npm view`
 silently reads the stale mirror. Keep passing `--registry` explicitly on
 publish anyway as belt-and-suspenders.
 
+**Never ask the user for an OTP / 2FA code.** The user-level login to the
+official registry is already stored (`npm whoami --registry=...` returns
+`doubleelec`); releases have always gone out with a plain `npm publish`.
+OTP prompts only appear on a fresh `npm login`, which a routine release
+never needs. If `whoami` comes back unauthenticated, say so and stop —
+do not collect codes from the user. When publishing from inside the DSH
+sandbox, point the cache at the repo's `.tmp` (`$env:npm_config_cache =
+"$PWD/.tmp/npm-cache"` in that pwsh call) or the user-level cache write
+is refused by the sandbox.
+
 ```powershell
 cd <repo>
 
-# 1) login (official registry ONLY — default registry is a read-only mirror;
-#    always pass --registry explicitly, 2FA needs an OTP)
-npm login --registry=https://registry.npmjs.org/
+# 1) verify identity (stored login; do NOT run npm login / ask for OTP)
+npm whoami --registry=https://registry.npmjs.org/
 
 # 2) sync versions (package.json / dsh.plugin.json / manifest.json),
 #    finalize CHANGELOG, verify
