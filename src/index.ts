@@ -8,11 +8,12 @@
  * - tree : 递归生成目录树节点(限深/限条目),供目录拖拽与多选批量插入
  * - branch: 当前工作区的 Git 分支(读 .git/HEAD,无仓库回 branch:null)
  * - config: 运行期配置(噪声目录 / 最大条目 / 预览行数)
- * - media : GET 取媒体字节(图片/PDF/音/视,根目录约束 + 扩展名白名单 + 64MB 上限)
+ * - media : GET 流式取媒体字节(图片/PDF/音/视,根目录约束 + 扩展名白名单,支持 Range)
  *
  * 安全边界:list/peek/tree 全部以「工作区根目录 + 相对路径」寻址,服务端校验 rel
  * 不含 ''/./.. 段,任何文件读写都被约束在工作区根目录内,杜绝任意路径读取。
  */
+import { createReadStream } from 'node:fs'
 import { open, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { Context } from 'cordis'
@@ -28,7 +29,10 @@ export interface WsHttpRequest {
 /** 响应面(结构子集:status/header/body 写)。 */
 export interface WsHttpResponse {
   statusCode: number
+  headersSent?: boolean
   writeHead(status: number, headers?: Record<string, string>): void
+  write(chunk: Uint8Array | string): boolean
+  once(event: string, listener: () => void): void
   end(body?: string | Uint8Array): void
 }
 
@@ -103,22 +107,64 @@ export const MEDIA_TYPES: Record<string, string> = {
   mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
 }
 
-/** 常规文件取字节上限(64MB):图片/PDF/短影音足够,超限回提示而非整文件灌内存。 */
-const MEDIA_MAX_BYTES = 64 * 1024 * 1024
+/** 媒体流分块大小:Range/全量都走 createReadStream,大文件不整份进内存。 */
+const MEDIA_CHUNK_BYTES = 1024 * 1024
 
-function writeMedia(res: WsHttpResponse, bytes: Buffer, contentType: string): void {
-  res.writeHead(200, {
+function streamMediaRange(res: WsHttpResponse, abs: string, range: { start: number; end: number }): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const stream = createReadStream(abs, { start: range.start, end: range.end, highWaterMark: MEDIA_CHUNK_BYTES })
+    let settled = false
+    const done = (err?: Error): void => {
+      if (settled) return
+      settled = true
+      if (err) reject(err)
+      else resolve()
+    }
+    stream.on('data', (chunk: string | Buffer) => {
+      try {
+        if (!res.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))) {
+          stream.pause()
+          res.once('drain', () => stream.resume())
+        }
+      } catch (e) {
+        stream.destroy()
+        done(e instanceof Error ? e : new Error(String(e)))
+      }
+    })
+    stream.on('error', (err: Error) => done(err))
+    stream.on('end', () => {
+      try { res.end() } catch { /* client disconnected */ }
+      done()
+    })
+  })
+}
+
+function writeMediaStream(res: WsHttpResponse, abs: string, contentType: string, size: number, range: { start: number; end: number } | null): Promise<void> {
+  const start = range === null ? 0 : range.start
+  const end = range === null ? size - 1 : range.end
+  const len = Math.max(0, end - start + 1)
+  const headers: Record<string, string> = {
     'content-type': contentType,
-    'content-length': String(bytes.length),
+    'content-length': String(len),
     'accept-ranges': 'bytes',
     'cache-control': 'no-cache',
     'content-disposition': 'inline',
-  })
-  res.end(bytes)
+  }
+  let status = 200
+  if (range !== null) {
+    status = 206
+    headers['content-range'] = `bytes ${start}-${end}/${size}`
+  }
+  res.writeHead(status, headers)
+  if (len === 0) {
+    res.end()
+    return Promise.resolve()
+  }
+  return streamMediaRange(res, abs, { start, end })
 }
 
 /** 解析 `Range: bytes=start-end`（仅单段）,返回 [start,end] 或 null。 */
-function parseRange(rangeHeader: string | undefined, size: number): { start: number; end: number } | null {
+export function parseRange(rangeHeader: string | undefined, size: number): { start: number; end: number } | null {
   if (typeof rangeHeader !== 'string' || !rangeHeader.startsWith('bytes=')) return null
   const spec = rangeHeader.slice('bytes='.length).trim()
   if (spec.includes(',')) return null // 多段不支持
@@ -420,28 +466,12 @@ export default {
           try {
             const info = await stat(resolved.abs)
             if (!info.isFile()) return writeJson(res, { ok: false, error: 'not-file' }, 404)
-            if (info.size > MEDIA_MAX_BYTES) return writeJson(res, { ok: false, error: 'too-large' }, 413)
             const size = info.size
             const rawRange = req.headers['range'] ?? req.headers['Range']
             const range = parseRange(typeof rawRange === 'string' ? rawRange : undefined, size)
-            if (range !== null) {
-              const len = range.end - range.start + 1
-              const buf = Buffer.alloc(len)
-              const fh = await open(resolved.abs, 'r')
-              try { await fh.read(buf, 0, len, range.start) } finally { await fh.close() }
-              res.writeHead(206, {
-                'content-type': contentType,
-                'content-length': String(len),
-                'content-range': `bytes ${range.start}-${range.end}/${size}`,
-                'accept-ranges': 'bytes',
-                'cache-control': 'no-cache',
-                'content-disposition': 'inline',
-              })
-              return res.end(buf)
-            }
-            const bytes = await readFile(resolved.abs)
-            return writeMedia(res, bytes, contentType)
+            return await writeMediaStream(res, resolved.abs, contentType, size, range)
           } catch (err) {
+            if (res.headersSent) return
             return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) }, 404)
           }
         },

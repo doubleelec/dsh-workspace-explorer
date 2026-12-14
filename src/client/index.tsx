@@ -212,23 +212,6 @@ function MediaPreview(props: { root: string; rel: string; name: string }): React
   if (mt === undefined) return null
   const src = mediaFileUrl(props.root, props.rel)
   const [probe, setProbe] = useState<string | null>(null)
-  useEffect(() => {
-    if (!mt.startsWith('video/') && !mt.startsWith('audio/')) return
-    let cancelled = false
-    void (async (): Promise<void> => {
-      try {
-        const res = await fetch(src, { headers: { Range: 'bytes=0-1' } })
-        if (cancelled) return
-        const cr = res.headers.get('content-range')
-        const cl = res.headers.get('content-length')
-        const ar = res.headers.get('accept-ranges')
-        setProbe(`HTTP ${res.status} · content-range: ${cr ?? '(none)'} · length: ${cl ?? '(none)'} · accept-ranges: ${ar ?? '(none)'}`)
-      } catch (err) {
-        if (!cancelled) setProbe(`probe error: ${String((err as Error)?.message ?? err)}`)
-      }
-    })()
-    return () => { cancelled = true }
-  }, [src, mt])
   const onError = (e: React.SyntheticEvent<HTMLMediaElement | HTMLImageElement | HTMLIFrameElement>): void => {
     const el = e.currentTarget as HTMLMediaElement
     const code = el.error?.code

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.3] - 2026-12-11
+
+- **大视频流式播放** — media 路由去掉 64MB 硬上限,改为流式分块传输(整文件与每个 Range 段都不再整份进内存),大文件也能读时长、seek、播放 / Media route now streams in chunks instead of buffering whole files, and the 64MB hard cap is gone — large videos can read duration, seek, and play.
+
 ## [0.13.2] - 2026-12-11
 
 - **视频支持 Range** — 媒体路由支持 HTTP Range(206)与 `Accept-Ranges: bytes`,音视频控件可读时长、seek、播放在 moov 在尾部的文件上 / Media route supports HTTP Range (206) and `Accept-Ranges: bytes`, so audio/video controls can read duration, seek, and play files whose moov atom is at the end.

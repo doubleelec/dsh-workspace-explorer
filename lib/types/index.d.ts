@@ -9,7 +9,10 @@ export interface WsHttpRequest {
 /** 响应面(结构子集:status/header/body 写)。 */
 export interface WsHttpResponse {
     statusCode: number;
+    headersSent?: boolean;
     writeHead(status: number, headers?: Record<string, string>): void;
+    write(chunk: Uint8Array | string): boolean;
+    once(event: string, listener: () => void): void;
     end(body?: string | Uint8Array): void;
 }
 /** 一行目录条目。 */
@@ -34,6 +37,11 @@ declare module 'cordis' {
 }
 /** 媒体类型表(与客户端 format.ts 的 MEDIA_TYPES 对齐):图片/PDF/音/视。 */
 export declare const MEDIA_TYPES: Record<string, string>;
+/** 解析 `Range: bytes=start-end`（仅单段）,返回 [start,end] 或 null。 */
+export declare function parseRange(rangeHeader: string | undefined, size: number): {
+    start: number;
+    end: number;
+} | null;
 declare const _default: {
     inject: string[];
     apply(ctx: Context): void;

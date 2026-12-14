@@ -371,3 +371,60 @@ describe('buildTreeNodes', () => {
     expect(out.map((e) => e.rel)).not.toContain('node_modules')
   })
 })
+
+describe('api/media (streamed media + Range)', () => {
+  async function callMedia(rel: string, headers: Record<string, string> = {}): Promise<{
+    status: number
+    headers: Record<string, string>
+    body: Buffer
+  }> {
+    const plugin = (await import('../src/index')).default as any
+    const routes: any[] = []
+    plugin.apply({ webServer: { register: (r: any) => routes.push(r) } })
+    const media = routes.find((r) => r.path === '/dsh-we/api/media')!.handler
+    const chunks: Buffer[] = []
+    const resHeaders: Record<string, string> = {}
+    const res: any = {
+      statusCode: 200,
+      headersSent: false,
+      writeHead(s: number, h?: Record<string, string>) {
+        this.statusCode = s
+        this.headersSent = true
+        Object.assign(resHeaders, h ?? {})
+      },
+      write(b: Buffer) { chunks.push(Buffer.from(b)); return true },
+      once() { /* drain never needed in tests */ },
+      end(b?: Buffer | string) {
+        if (b !== undefined) chunks.push(Buffer.isBuffer(b) ? b : Buffer.from(String(b)))
+      },
+    }
+    const qs = new URLSearchParams({ root: dir, rel }).toString()
+    const req: any = { url: `/dsh-we/api/media?${qs}`, method: 'GET', headers, async *[Symbol.asyncIterator]() {} }
+    await media(req, res)
+    return { status: res.statusCode, headers: resHeaders, body: Buffer.concat(chunks) }
+  }
+
+  it('serves a whole media file with 200 and accept-ranges', async () => {
+    await writeFile(join(dir, 'clip.mp4'), Buffer.from('0123456789abcdef'))
+    const r = await callMedia('clip.mp4')
+    expect(r.status).toBe(200)
+    expect(r.headers['content-type']).toBe('video/mp4')
+    expect(r.headers['accept-ranges']).toBe('bytes')
+    expect(r.headers['content-length']).toBe('16')
+    expect(r.body.toString()).toBe('0123456789abcdef')
+  })
+
+  it('answers a Range request with 206 and the requested slice', async () => {
+    await writeFile(join(dir, 'clip.mp4'), Buffer.from('0123456789abcdef'))
+    const r = await callMedia('clip.mp4', { Range: 'bytes=4-9' })
+    expect(r.status).toBe(206)
+    expect(r.headers['content-range']).toBe('bytes 4-9/16')
+    expect(r.body.toString()).toBe('456789')
+  })
+
+  it('rejects non-media extensions and escaping rels', async () => {
+    await writeFile(join(dir, 'note.txt'), 'hello')
+    expect((await callMedia('note.txt')).status).toBe(415)
+    expect((await callMedia('../outside.mp4')).status).toBe(403)
+  })
+})
