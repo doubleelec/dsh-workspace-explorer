@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, visibleEntries } from './format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, mediaFileUrl, mediaTypeOf, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, sessionFileAddressLocal, visibleEntries } from './format'
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
@@ -203,6 +203,24 @@ interface ListResult { ok: boolean; error?: string; path?: string; rel?: string;
 interface PeekResult {
   ok: boolean; error?: string; binary?: boolean; size?: number
   lineCount?: number | null; startLine?: number; content?: string; hasMore?: boolean
+}
+
+/** 媒体文件(图片/PDF/音/视)用浏览器原生元素渲染:字节走宿主受限路由(api/media),
+ *  不引任何渲染库;非媒体返回 undefined(走文本预览)。 */
+function MediaPreview(props: { root: string; rel: string; name: string }): React.ReactNode | null {
+  const mt = mediaTypeOf(props.name)
+  if (mt === undefined) return null
+  const src = mediaFileUrl(props.root, props.rel)
+  if (mt.startsWith('image/')) {
+    return <img className={C('dshwe-media-img')} src={src} alt={props.name} loading="lazy" />
+  }
+  if (mt === 'application/pdf') {
+    return <iframe className={C('dshwe-media-pdf')} src={src} title={props.name} />
+  }
+  if (mt.startsWith('audio/')) {
+    return <audio className={C('dshwe-media-av')} controls preload="metadata" src={src} />
+  }
+  return <video className={C('dshwe-media-av')} controls preload="metadata" src={src} />
 }
 interface TreeResult { ok: boolean; error?: string; name?: string; entries?: WsEntry[]; entryCount?: number; truncated?: boolean }
 interface ConfigResult { ok: boolean; ignore?: string[]; max?: number; peekMaxLines?: number }
@@ -810,7 +828,9 @@ function FileTabBody(props: TabPropsLike) {
   } else if (state.error) {
     contentArea = <div className={C('dshwe-note dshwe-note-err')}>{tr('read.fail')}{state.error}</div>
   } else if (d?.binary) {
-    contentArea = <div className={C('dshwe-note')}>{tr('binary')}</div>
+    contentArea = mediaTypeOf(name) !== undefined
+      ? <MediaPreview root={target.root} rel={target.rel} name={name} />
+      : <div className={C('dshwe-note')}>{tr('binary')}</div>
   } else if (isEdit) {
     contentArea = (
       <textarea className={C('dshwe-editor')} value={state.editContent} spellCheck={false}
@@ -1915,7 +1935,9 @@ function Panel(props: {
     } else if (preview.error) {
       contentArea = <div className={C('dshwe-note dshwe-note-err')}>{tr('read.fail')}{preview.error}</div>
     } else if (d?.binary) {
-      contentArea = <div className={C('dshwe-note')}>{tr('binary')}</div>
+      contentArea = mediaTypeOf(preview.entry.name) !== undefined
+        ? <MediaPreview root={root ?? ''} rel={preview.entry.rel} name={preview.entry.name} />
+        : <div className={C('dshwe-note')}>{tr('binary')}</div>
     } else if (isEdit) {
       contentArea = (
         <textarea className={C('dshwe-editor')} value={preview.editContent}

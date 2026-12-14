@@ -39,6 +39,10 @@ export declare function isAbsoluteFsPath(p: string): boolean;
  * 比较大小写不敏感(Windows 盘符/路径大小写惯例),切片用原始归一串保大小写。
  */
 export declare function relFromAbs(root: string, abs: string): string | undefined;
+/** 文件名 → 媒体 MIME(小写扩展名匹配),非媒体返回 undefined。 */
+export declare function mediaTypeOf(name: string): string | undefined;
+/** 媒体文件路由(document-relative,与宿主 changesSummaryUrl 同形);GET 取字节。 */
+export declare function mediaFileUrl(root: string, rel: string): string;
 /** 1-based 行号 → 0-based 页号(与 peek 分页 pageSize 对齐)。 */
 export declare function pageForLine(line: number, pageSize: number): number;
 export interface ChangesReviewCoordinates {

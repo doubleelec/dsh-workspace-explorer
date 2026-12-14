@@ -1,13 +1,14 @@
 /**
  * dsh-workspace-explorer — Host 半区(原生包)
  *
- * 通过 webServer 注册 /dsh-we/api/* JSON 路由(list/peek/tree/config/branch),供浏览器客户端调用。
+ * 通过 webServer 注册 /dsh-we/api/* 路由(list/peek/tree/config/branch/media),供浏览器客户端调用。
  * - list : 列一个目录层级(懒加载)
  * - peek : 按行分页读取文本文件(offset/limit),whole 整读(预览 ≤512KB);
  *   「插入内容」复用 whole 分支,客户端另限 32KB 防刷屏
  * - tree : 递归生成目录树节点(限深/限条目),供目录拖拽与多选批量插入
  * - branch: 当前工作区的 Git 分支(读 .git/HEAD,无仓库回 branch:null)
  * - config: 运行期配置(噪声目录 / 最大条目 / 预览行数)
+ * - media : GET 取媒体字节(图片/PDF/音/视,根目录约束 + 扩展名白名单 + 64MB 上限)
  *
  * 安全边界:list/peek/tree 全部以「工作区根目录 + 相对路径」寻址,服务端校验 rel
  * 不含 ''/./.. 段,任何文件读写都被约束在工作区根目录内,杜绝任意路径读取。
@@ -90,6 +91,29 @@ async function readJsonBody(req: WsHttpRequest): Promise<Record<string, unknown>
 function writeJson(res: WsHttpResponse, value: unknown, status = 200): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' })
   res.end(JSON.stringify(value))
+}
+
+/** 媒体类型表(与客户端 format.ts 的 MEDIA_TYPES 对齐):图片/PDF/音/视。 */
+export const MEDIA_TYPES: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
+  avif: 'image/avif',
+  pdf: 'application/pdf',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
+  mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+}
+
+/** 常规文件取字节上限(64MB):图片/PDF/短影音足够,超限回提示而非整文件灌内存。 */
+const MEDIA_MAX_BYTES = 64 * 1024 * 1024
+
+function writeMedia(res: WsHttpResponse, bytes: Buffer, contentType: string): void {
+  res.writeHead(200, {
+    'content-type': contentType,
+    'content-length': String(bytes.length),
+    'cache-control': 'no-cache',
+    'content-disposition': 'inline',
+  })
+  res.end(bytes)
 }
 
 /** @internal 把「工作区根目录 + 相对路径」解析为绝对路径,并校验 rel 不含危险段。 */
@@ -349,6 +373,29 @@ export default {
             return writeJson(res, { ok: true, name, entries, entryCount: entries.length, truncated: budget.remaining <= 0 })
           } catch (err) {
             return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+      {
+        kind: 'exact',
+        path: '/dsh-we/api/media',
+        handler: async (req, res) => {
+          const q = new URL(req.url ?? '', 'http://localhost').searchParams
+          const root = q.get('root') ?? ''
+          const rel = q.get('rel') ?? ''
+          const resolved = resolveRel(root, rel)
+          if ('error' in resolved) return writeJson(res, { ok: false, error: resolved.error }, 403)
+          const dot = rel.lastIndexOf('.')
+          const contentType = dot >= 0 ? MEDIA_TYPES[rel.slice(dot + 1).toLowerCase()] : undefined
+          if (contentType === undefined) return writeJson(res, { ok: false, error: 'not-media' }, 415)
+          try {
+            const info = await stat(resolved.abs)
+            if (!info.isFile()) return writeJson(res, { ok: false, error: 'not-file' }, 404)
+            if (info.size > MEDIA_MAX_BYTES) return writeJson(res, { ok: false, error: 'too-large' }, 413)
+            const bytes = await readFile(resolved.abs)
+            return writeMedia(res, bytes, contentType)
+          } catch (err) {
+            return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) }, 404)
           }
         },
       },

@@ -112,6 +112,29 @@ export function relFromAbs(root: string, abs: string): string | undefined {
   return na.slice(nr.length + 1)
 }
 
+/** 可在预览页用浏览器原生元素渲染的媒体类型(按扩展名);图/PDF/音/视,
+ *  其余二进制仍只提示引用(系统/宿主能力之外不堆代码)。 */
+const MEDIA_TYPES: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
+  avif: 'image/avif',
+  pdf: 'application/pdf',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
+  mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+}
+
+/** 文件名 → 媒体 MIME(小写扩展名匹配),非媒体返回 undefined。 */
+export function mediaTypeOf(name: string): string | undefined {
+  const dot = name.lastIndexOf('.')
+  if (dot < 0) return undefined
+  return MEDIA_TYPES[name.slice(dot + 1).toLowerCase()]
+}
+
+/** 媒体文件路由(document-relative,与宿主 changesSummaryUrl 同形);GET 取字节。 */
+export function mediaFileUrl(root: string, rel: string): string {
+  return `api/media?${new URLSearchParams({ root, rel }).toString()}`
+}
+
 /** 1-based 行号 → 0-based 页号(与 peek 分页 pageSize 对齐)。 */
 export function pageForLine(line: number, pageSize: number): number {
   if (!Number.isFinite(line) || line <= 1) return 0

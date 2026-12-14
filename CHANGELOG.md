@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.1] - 2026-12-11
+
+- **媒体文件预览** — 接管后图片/PDF/音频/视频在弹窗预览页用浏览器原生元素直接渲染（宿主新增受限 `api/media` 路由：根目录约束 + 扩展名白名单 + 64MB 上限），其余二进制仍只提示引用 / Images, PDFs, audio and video now render natively in the popup preview via a restricted host media route; other binaries stay reference-only.
+
 ## [0.13.0] - 2026-12-11
 
 - **接管内置 kind** — 以 extension 档接管内置 `text` / `changes-review` kind，正文首帧零渲染，转交关标签并收起整列；开关关闭时内置定义自动恢复 / Extension-band takeover of the built-in `text`/`changes-review` kinds with zero-render first frames; the built-ins resume when the toggle is off.

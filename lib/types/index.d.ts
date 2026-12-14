@@ -32,6 +32,8 @@ declare module 'cordis' {
         };
     }
 }
+/** 媒体类型表(与客户端 format.ts 的 MEDIA_TYPES 对齐):图片/PDF/音/视。 */
+export declare const MEDIA_TYPES: Record<string, string>;
 declare const _default: {
     inject: string[];
     apply(ctx: Context): void;
