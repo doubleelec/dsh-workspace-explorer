@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.9] - 2026-12-11
+
+- **修复放大层点不动** — 0.13.8 的窗口级 click 捕获拦截会吞掉 React 委托到根容器的点击，本层自己的关闭回调收不到（光标是放大镜但点击无效）。去掉 click 拦截，只保留 pointerdown/Esc 拦截：关弹窗的逻辑只听 pointerdown，放行 click 不会重新关窗 / The zoom overlay's window-level click trap swallowed React's root-delegated clicks, so its own close handler never fired (zoom-out cursor, dead clicks). The click trap is gone; pointerdown/Esc traps remain, which is all the drawer-close logic listens to.
+
 ## [0.13.8] - 2026-12-11
 
 - **修复放大关闭连带关窗** — 放大层在捕获阶段拦下 pointerdown/click 与 Esc,关闭放大不再触发弹窗的「点外部关闭」;放大图片改为按宽度限制(与图片文件预览一致,超高滚动查看);放大前恢复记忆钉在当前 md 上 / Closing the zoom overlay no longer closes the explorer popup (pointerdown/click/Esc are trapped in the capture phase); zoomed images are width-limited like the file preview, and the restore memory stays pinned to the md being viewed.
