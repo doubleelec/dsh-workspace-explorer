@@ -239,13 +239,31 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactN
 }
 
 /** 放大查看层(内嵌图片/Mermaid 共用):内容经 Portal 挂到 <body>,固定全屏居中展示,
- *  点任意处或 Esc 关闭;SVG 按原生尺寸等比放大(矢量渲染,放大不糊)。 */
+ *  点任意处或 Esc 关闭;SVG 按原生尺寸等比放大(矢量渲染,放大不糊)。
+ *  关键:本层盖在弹窗之上——pointerdown/click 必须在捕获阶段拦下 stopPropagation,
+ *  否则 DrawerRoot 的「点外部关弹窗」(document 捕获监听)会把关放大这一下当成
+ *  点外部、连弹窗一起关掉;Esc 同理要在捕获阶段拦,免得被弹窗的 Esc 关窗逻辑抢先。 */
 function ZoomOverlay(props: { onClose: () => void; children: React.ReactNode }) {
+  const onCloseRef = useRef(props.onClose)
+  onCloseRef.current = props.onClose
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') props.onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [props])
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      onCloseRef.current()
+    }
+    const onDown = (e: PointerEvent): void => { e.stopPropagation() }
+    const onClick = (e: MouseEvent): void => { e.stopPropagation() }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('click', onClick, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('click', onClick, true)
+    }
+  }, [])
   return createPortal(
     <div className={C('dshwe-zoom')} role="dialog" aria-modal="true" onClick={props.onClose}>
       <div className={C('dshwe-zoom-hint')}>{tr('zoom.hint')}</div>
@@ -401,7 +419,9 @@ function MdImageBlock(props: { alt: string; rawSrc: string; ctx: MdRenderCtx }) 
       ) : null}
       {zoomed ? (
         <ZoomOverlay onClose={() => setZoomed(false)}>
-          <img className={C('dshwe-zoom-img')} src={imgSrc} alt={props.alt} />
+          <span className={C('dshwe-zoom-imgwrap')}>
+            <img className={C('dshwe-zoom-img')} src={imgSrc} alt={props.alt} />
+          </span>
         </ZoomOverlay>
       ) : null}
     </span>
@@ -2080,6 +2100,9 @@ function Panel(props: {
           spellCheck={false} />
       )
     } else if (mdRendered && mdView === 'rendered') {
+      // 放大内嵌图前把恢复记忆钉在当前 md 上:zoom 层关闭路径异常时重开也回到 md,
+      // 而不是被中途打开过的图片文件顶掉(放大本身不改 preview 状态,这是双保险)。
+      if (root !== null) savePreviewRef(root, preview.entry.rel, preview.entry.name, preview.entry.size)
       contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: root ?? '', mdRel: preview.entry.rel })}</div>
     } else if (htmlRendered && htmlView === 'rendered') {
       // 简单 HTML 渲染:sandbox 空(禁脚本/同源/表单/顶层跳转)只做静态展示,无清洗器依赖

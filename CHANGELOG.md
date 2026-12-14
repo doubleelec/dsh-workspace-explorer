@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.8] - 2026-12-11
+
+- **修复放大关闭连带关窗** — 放大层在捕获阶段拦下 pointerdown/click 与 Esc,关闭放大不再触发弹窗的「点外部关闭」;放大图片改为按宽度限制(与图片文件预览一致,超高滚动查看);放大前恢复记忆钉在当前 md 上 / Closing the zoom overlay no longer closes the explorer popup (pointerdown/click/Esc are trapped in the capture phase); zoomed images are width-limited like the file preview, and the restore memory stays pinned to the md being viewed.
+
 ## [0.13.7] - 2026-12-11
 
 - **内嵌图路径与一键放大** — 图片占位框直接显示解析后的原图路径（替代文本收进悬停提示）；内嵌图片（点图或「放大图片」）与 Mermaid 图表（「放大」）均可全屏放大查看,Esc 或点任意处关闭,SVG 矢量放大不糊 / Embedded-image frames now show the resolved source path (alt text moves to the hover title); embedded images and Mermaid diagrams open a fullscreen zoom view (Esc or click to close), with SVG staying crisp.
