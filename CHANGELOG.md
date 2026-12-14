@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.0] - 2026-12-11
+
+- **接管内置 kind** — 以 extension 档接管内置 `text` / `changes-review` kind，正文首帧零渲染，转交关标签并收起整列；开关关闭时内置定义自动恢复 / Extension-band takeover of the built-in `text`/`changes-review` kinds with zero-render first frames; the built-ins resume when the toggle is off.
+
 ## [0.12.x] - 2026-12-11
 
 - **文件接管** — 点击文件（含已修改文件）经宿主选型后直达弹窗「预览」页，关掉侧边栏标签并收起整列；转交时整列先隐藏、展开瞬间由 Observer 拦截，接管时不弹悬停对比；转交不可达时保留侧边栏正文兜底 / File takeover lands in the popup Preview tab, closes the sidebar tab, and suppresses the hover comparison.

@@ -427,16 +427,19 @@ function subscribeSessionCwds(fn: () => void): () => void {
   return () => { sessionCwdListeners.delete(fn) }
 }
 
-// ---------- 右栏接管 tab(extension 档:会话里点文件经选型转交弹窗预览页) ----------
+// ---------- 右栏接管 tab(extension 档接管内置 kind:会话里点文件经选型转交弹窗预览页) ----------
 // 宿主选型:tab 注册表按档位 extension > builtin > fallback 排名(内置 text 是
-// fallback),故本插件以 extension 档 + dsh-resource://file/** pattern 注册即可
-// 压过内置;kind 必须自选新值(不能和内置同 kind,同 kind 的 fallback 会拒绝共存)。
+// fallback、changes-review 是 builtin)。直接以 extension 档接管内置 kind('text'
+// 与 'changes-review'):我们的定义在位时标签 kind 就是内置 kind,正文首帧渲染
+// null(零内容),宿主即便展开整列也看不见内容闪烁;开关(canOpen)关闭时内置定义
+// 自动恢复。注意 kind 身份随之改变:宿主按 kind 判断的逻辑(选型/焦点/恢复)会
+// 落到本插件,这是有意为之。
 // 正文(FileTabBody)挂载后把文件转交到弹窗「预览」页(requestPreviewOpen)并关掉
 // 右侧栏标签;解析失败/会话根目录未知时保留正文兜底渲染,不依赖宿主 Remote 读文件接口。
 const FILE_TAB_ID = '@doubleelec/dsh-workspace-explorer'
 const REVIEW_TAB_ID = '@doubleelec/dsh-workspace-explorer/changes-review'
-const FILE_TAB_KIND = 'dsh-workspace-explorer/file'
-const REVIEW_TAB_KIND = 'dsh-workspace-explorer/changes-review'
+const FILE_TAB_KIND = 'text'
+const REVIEW_TAB_KIND = 'changes-review'
 const WHOLE_MAX = 512 * 1024
 const PAGE_SIZE = 200
 
@@ -558,6 +561,11 @@ function FileTabBody(props: TabPropsLike) {
     [contentId, sessionId, cwdVersion],
   )
   const targetKey = 'root' in target ? `${target.root}\n${target.rel}` : `err:${target.error}`
+
+  // 接管零渲染首帧:目标可解析时先不渲染任何内容(布局阶段转交随即关标签),
+  // 避免宿主展开整列的同一帧把文件内容画出来;转交不可达(target 解析失败)时
+  // 恢复兜底渲染。Hooks 顺序不变——此处只是早退到 render 结果。
+  const canHandOff = 'root' in target
 
   const [state, setState] = useState<TabState>({
     loading: true, error: null, data: null, page: 0, mode: 'preview',
@@ -762,6 +770,7 @@ function FileTabBody(props: TabPropsLike) {
   // changes-review 地址不是文件地址(已修改文件的 review 标签):分发到 review 正文,
   // 否则本正文会把它当 invalid 显示出来、看起来像没接管。
   const reviewCoords = parseChangesReviewAddress(contentId)
+  if (canHandOff && reviewCoords === undefined) return null
   if (reviewCoords !== undefined) {
     return <ReviewTabBody
       coords={reviewCoords}
@@ -968,6 +977,7 @@ function ReviewTabBody(props: {
   // 对比页。单文件自动打开归一到同一转交(不再经 openResource 开右侧栏标签)。
   // 二进制/超大/工作区外文件无法在弹窗预览页显示,保留对比页兜底。
   const handedOffRef = useRef('')
+  const willHandOff = summary !== null && (navIndex !== undefined || files.length === 1)
   // 同 FileTabBody:布局阶段转交,赶在首帧绘制前关掉 review 标签并收起整列。
   useLayoutEffect(() => {
     if (summary === null) return
@@ -988,6 +998,9 @@ function ReviewTabBody(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary, navIndex, files.length, coords.sessionId, coords.seq])
   const counts = (f: ChangedFileLike): string => f.binary === true ? tr('review.binary') : f.oversized === true ? tr('review.oversized') : `${tr('review.added', { n: f.added })} ${tr('review.deletedLines', { n: f.deleted })}`
+
+  // 接管零渲染(review):会转交时首帧不渲染对比内容,避免宿主展开整列那帧可见。
+  if (willHandOff) return null
 
   const body = ((): React.ReactNode => {
     if (st.loading && summary === null) return <div className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('review.loading')}</div>
