@@ -130,9 +130,9 @@ export function mediaTypeOf(name: string): string | undefined {
   return MEDIA_TYPES[name.slice(dot + 1).toLowerCase()]
 }
 
-/** 媒体文件路由(document-relative,与宿主 changesSummaryUrl 同形);GET 取字节。 */
+/** 媒体文件路由(绝对路径,与文本接口 api() 的 /dsh-we/api/* 同形);页面 <base href="./"> 下相对路径会落到站点根而非插件路由。 */
 export function mediaFileUrl(root: string, rel: string): string {
-  return `api/media?${new URLSearchParams({ root, rel }).toString()}`
+  return `/dsh-we/api/media?${new URLSearchParams({ root, rel }).toString()}`
 }
 
 /** 1-based 行号 → 0-based 页号(与 peek 分页 pageSize 对齐)。 */

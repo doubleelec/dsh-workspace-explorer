@@ -814,8 +814,8 @@ function FileTabBody(props: TabPropsLike) {
   const isHtml = isHtmlFile(name)
   const mdRendered = isMd && !isEdit && !state.loading && state.error === null && !!d && !d.binary && d.hasMore !== true && state.page === 0
   const htmlRendered = isHtml && !isEdit && !state.loading && state.error === null && !!d && !d.binary && d.hasMore !== true && state.page === 0
-  const canInline = !state.loading && !state.error && !!d && !d.binary && (d.size ?? 0) <= 32768
-  const canEdit = !state.loading && !state.error && !!d && !d.binary && (d.size ?? 0) <= WHOLE_MAX
+  const canInline = !state.loading && !state.error && !!d && !d.binary && mediaTypeOf(name) === undefined && (d.size ?? 0) <= 32768
+  const canEdit = !state.loading && !state.error && !!d && !d.binary && mediaTypeOf(name) === undefined && (d.size ?? 0) <= WHOLE_MAX
   const metaBits: string[] = []
   if (d?.size != null) metaBits.push(fmtSize(d.size))
   if (d?.lineCount != null && d.lineCount > 0) metaBits.push(tr('preview.lines', { n: d.lineCount }))
@@ -827,10 +827,12 @@ function FileTabBody(props: TabPropsLike) {
     contentArea = <div className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('read')}</div>
   } else if (state.error) {
     contentArea = <div className={C('dshwe-note dshwe-note-err')}>{tr('read.fail')}{state.error}</div>
+  } else if (mediaTypeOf(name) !== undefined) {
+    // 媒体文件(图/PDF/音/视)优先原生渲染,不看 sniffBinary 结果:
+    // PDF 等可能不含 NUL,peek 会标 binary=false,却仍应在原生元素里渲染。
+    contentArea = <MediaPreview root={target.root} rel={target.rel} name={name} />
   } else if (d?.binary) {
-    contentArea = mediaTypeOf(name) !== undefined
-      ? <MediaPreview root={target.root} rel={target.rel} name={name} />
-      : <div className={C('dshwe-note')}>{tr('binary')}</div>
+    contentArea = <div className={C('dshwe-note')}>{tr('binary')}</div>
   } else if (isEdit) {
     contentArea = (
       <textarea className={C('dshwe-editor')} value={state.editContent} spellCheck={false}
@@ -1916,8 +1918,8 @@ function Panel(props: {
   if (preview) {
     const d = preview.data
     const isEdit = preview.mode === 'edit'
-    const canInline = !preview.loading && !preview.error && !!d && !d.binary && (d.size ?? 0) <= 32768
-    const canEdit = !preview.loading && !preview.error && !!d && !d.binary && (d.size ?? 0) <= WHOLE_MAX
+    const canInline = !preview.loading && !preview.error && !!d && !d.binary && mediaTypeOf(preview.entry.name) === undefined && (d.size ?? 0) <= 32768
+    const canEdit = !preview.loading && !preview.error && !!d && !d.binary && mediaTypeOf(preview.entry.name) === undefined && (d.size ?? 0) <= WHOLE_MAX
     const metaBits: string[] = []
     if (preview.entry.size != null) metaBits.push(fmtSize(preview.entry.size))
     if (d?.lineCount != null && d.lineCount > 0) metaBits.push(tr('preview.lines', { n: d.lineCount }))
@@ -1934,10 +1936,10 @@ function Panel(props: {
       contentArea = <div className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('read')}</div>
     } else if (preview.error) {
       contentArea = <div className={C('dshwe-note dshwe-note-err')}>{tr('read.fail')}{preview.error}</div>
+    } else if (mediaTypeOf(preview.entry.name) !== undefined) {
+      contentArea = <MediaPreview root={root ?? ''} rel={preview.entry.rel} name={preview.entry.name} />
     } else if (d?.binary) {
-      contentArea = mediaTypeOf(preview.entry.name) !== undefined
-        ? <MediaPreview root={root ?? ''} rel={preview.entry.rel} name={preview.entry.name} />
-        : <div className={C('dshwe-note')}>{tr('binary')}</div>
+      contentArea = <div className={C('dshwe-note')}>{tr('binary')}</div>
     } else if (isEdit) {
       contentArea = (
         <textarea className={C('dshwe-editor')} value={preview.editContent}
