@@ -82,7 +82,14 @@ profile; dev must use `dsh --profile dev --port 3090`.
 ## Publishing to npm
 
 Daily installs use a local mirror, but **publishing must go to the official
-registry** (mirrors are read-only). Never write the official registry into `.npmrc`.
+registry** (mirrors are read-only). Never write the official registry as the
+default `registry` into `.npmrc` — instead route this scope explicitly: with
+`npm config set '@doubleelec:registry' https://registry.npmjs.org/` (user-level,
+one time), every `@doubleelec/*` lookup — `view`, `whoami`, `publish` — goes to
+the official registry while all other packages keep using the mirror. Verify
+with `npm config get '@doubleelec:registry'`; without it, downstream `npm view`
+silently reads the stale mirror. Keep passing `--registry` explicitly on
+publish anyway as belt-and-suspenders.
 
 ```powershell
 cd <repo>
