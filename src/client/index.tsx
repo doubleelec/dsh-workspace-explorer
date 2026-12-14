@@ -17,7 +17,7 @@ import type { MdInline, MdNode } from './markdown'
 import { cloneZoomSvg, isMermaidLang, loadMermaid } from './mermaid'
 import { autoPopupHeight, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from './popupLayout'
 import pkg from '../../package.json'
-import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
+import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
 import { DiffHunks } from './reviewDiff'
 
@@ -1669,6 +1669,9 @@ function Panel(props: {
   const sessionId = useActiveSessionId()
   const sessionIdRef = useRef<string | null>(sessionId)
   sessionIdRef.current = sessionId
+  // 浏览滚动容器(文件树 / 预览正文):恢复时定位、离开时由 scroll 事件回写桶
+  const treeRef = useRef<HTMLDivElement | null>(null)
+  const previewContainerRef = useRef<HTMLDivElement | null>(null)
 
   const effRoot = useEffectiveRoot()
   const [root, setRoot] = useState<string | null>(() => effRoot)
@@ -1710,10 +1713,22 @@ function Panel(props: {
 
   // 离开当前会话/根目录前,把可见状态存回旧会话桶(切走再切回原样恢复);
   // 状态全程只写 previewState,Panel 内不另存镜像——恢复以桶为准。
+  const expandedRef = useRef(expanded)
+  expandedRef.current = expanded
+  const filterRef = useRef(filter)
+  filterRef.current = filter
+  const treeScrollRef = useRef(0)
+  const previewScrollRef = useRef(0)
   const persistSessionState = useCallback((sid: string | null, r: string | null): void => {
     savePreviewTab(sid, r, tabRef.current)
     const e = previewRef.current?.entry
     if (e && r !== null) savePreviewRef(sid, r, e.rel, e.name, e.size)
+    saveBrowse(sid, r, {
+      expanded: Object.keys(expandedRef.current).filter((k) => expandedRef.current[k]),
+      treeScrollTop: treeScrollRef.current,
+      previewScrollTop: previewScrollRef.current,
+      filter: filterRef.current,
+    })
   }, [])
   const tabRef = useRef(tab)
   tabRef.current = tab
@@ -1722,8 +1737,22 @@ function Panel(props: {
 
   useEffect(() => {
     if (root === null) return
-    setDirs({}); setExpanded({}); setSelected(new Set()); setSelAnchor(null)
+    setDirs({}); setSelected(new Set()); setSelAnchor(null)
+    // 恢复浏览位置(0.13.14):展开目录从桶还原并逐个加载,搜索词还原;
+    // 滚动在目录树渲染后(rAF)按桶值定位,加载未完时位置可能差几像素,可接受。
+    const browse = getSavedBrowse(sessionId, root)
+    const restoredExpanded: Record<string, boolean> = {}
+    for (const rel of browse.expanded) restoredExpanded[rel] = true
+    setExpanded(restoredExpanded)
+    setFilter(browse.filter)
     void loadDir(root, '')
+    for (const rel of browse.expanded) { if (rel !== '') void loadDir(root, rel) }
+    treeScrollRef.current = browse.treeScrollTop
+    previewScrollRef.current = browse.previewScrollTop
+    const raf = requestAnimationFrame(() => {
+      if (treeRef.current) treeRef.current.scrollTop = browse.treeScrollTop
+      if (previewScrollRef.current > 0 && previewContainerRef.current) previewContainerRef.current.scrollTop = browse.previewScrollTop
+    })
     // 同会话同 root 才恢复上次预览(重开弹窗/切回该会话即回到上次文件);
     // 没命中的会话(无记忆或文件已不存在/读失败在 loadPreviewPage 里回落)默认文件夹页,
     // 不把上一个会话的 preview 页签带过去显空预览(0.13.13)。
@@ -1766,6 +1795,7 @@ function Panel(props: {
     const prevSid = sessionId
     const prevRoot = root
     return () => {
+      cancelAnimationFrame(raf)
       persistSessionState(prevSid, prevRoot)
       setActiveRoot(null)
     }
@@ -1829,6 +1859,15 @@ function Panel(props: {
         dirty: prev?.entry.rel === entry.rel ? prev.dirty : false,
         saving: false, saveError: null,
       }))
+      // 恢复预览滚动(0.13.14):内容就绪下一帧滚到桶里存的位置(仅恢复路径经 previewScrollRef 带入,
+      // 用户手动打开新文件时该值已在 persist 时清零语义——这里只认 >0 且当前文件与桶内预览一致)
+      const wantScroll = previewScrollRef.current
+      if (wantScroll > 0) {
+        requestAnimationFrame(() => {
+          const host = previewContainerRef.current
+          if (host && previewScrollRef.current === wantScroll) host.scrollTop = wantScroll
+        })
+      }
     } catch (err) {
       setPreview((prev) => ({
         entry, loading: false, data: null, error: String((err as Error)?.message ?? err), page,
@@ -2176,16 +2215,16 @@ function Panel(props: {
       // 放大内嵌图前把恢复记忆钉在当前 md 上:zoom 层关闭路径异常时重开也回到 md,
       // 而不是被中途打开过的图片文件顶掉(放大本身不改 preview 状态,这是双保险)。
       if (root !== null) savePreviewRef(sessionId, root, preview.entry.rel, preview.entry.name, preview.entry.size)
-      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: root ?? '', mdRel: preview.entry.rel })}</div>
+      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: root ?? '', mdRel: preview.entry.rel })}</div>
     } else if (htmlRendered && htmlView === 'rendered') {
       // 简单 HTML 渲染:sandbox 空(禁脚本/同源/表单/顶层跳转)只做静态展示,无清洗器依赖
       contentArea = <iframe className={C('dshwe-html')} sandbox="" srcDoc={d?.content ?? ''} title={preview.entry.name} referrerPolicy="no-referrer" />
     } else {
-      contentArea = <pre className={C('dshwe-preview-pre')} style={{ fontSize: `${fontScale}em` }}>{d?.content ?? ''}</pre>
+      contentArea = <pre className={C('dshwe-preview-pre')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>{d?.content ?? ''}</pre>
     }
 
     pv = (
-      <div className={C('dshwe-preview-tab')}>
+      <div ref={previewContainerRef} className={C('dshwe-preview-tab')} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>
         <div className={C('dshwe-preview-head')}>
           <div className={C('dshwe-preview-name')} title={root !== null && preview.entry.rel ? `${root.replace(/\/+$/, '')}/${preview.entry.rel}` : preview.entry.path}>{preview.entry.rel || preview.entry.name}</div>
           <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
@@ -2253,7 +2292,7 @@ function Panel(props: {
         ) : null}
       </div>
       <div className={C('dshwe-hintline')}>{tr('hint')}</div>
-      <div className={C('dshwe-tree')}>{body}</div>
+      <div ref={treeRef} className={C('dshwe-tree')} onScroll={(e) => { treeScrollRef.current = e.currentTarget.scrollTop }}>{body}</div>
       {selected.size > 0 ? (
         <div className={C('dshwe-selbar')}>
           <span className={C('dshwe-selbar-count')}>{tr('sel.count', { n: selected.size })}</span>

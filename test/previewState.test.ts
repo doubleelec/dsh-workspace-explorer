@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { __resetPreviewStateForTest, clearSavedPreview, getLatestPreviewOpenRequest, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
+import { __resetPreviewStateForTest, clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
 
 describe('previewState defaults', () => {
   it('starts on files tab with no saved preview', () => {
@@ -62,6 +62,30 @@ describe('save/restore', () => {
     expect(shouldRestorePreview(saved, '/other')).toBe(false)
     expect(shouldRestorePreview(null, '/ws')).toBe(false)
     expect(shouldRestorePreview(saved, null)).toBe(false)
+    __resetPreviewStateForTest()
+  })
+})
+
+describe('browse state (0.13.14)', () => {
+  it('defaults empty and round-trips per session with isolation', () => {
+    __resetPreviewStateForTest()
+    expect(getSavedBrowse('s1', '/ws')).toEqual({ expanded: [], treeScrollTop: 0, previewScrollTop: 0, filter: '' })
+    saveBrowse('s1', '/ws', { expanded: ['src', 'src/a'], treeScrollTop: 321, previewScrollTop: 87, filter: 'foo' })
+    saveBrowse('s2', '/ws', { expanded: ['docs'], treeScrollTop: 5, previewScrollTop: 0, filter: '' })
+    expect(getSavedBrowse('s1', '/ws')).toEqual({ expanded: ['src', 'src/a'], treeScrollTop: 321, previewScrollTop: 87, filter: 'foo' })
+    expect(getSavedBrowse('s2', '/ws')).toEqual({ expanded: ['docs'], treeScrollTop: 5, previewScrollTop: 0, filter: '' })
+    __resetPreviewStateForTest()
+  })
+
+  it('copies on save and get so outside mutation cannot leak into the bucket', () => {
+    __resetPreviewStateForTest()
+    const input = ['src']
+    saveBrowse('s1', '/ws', { expanded: input, treeScrollTop: 0, previewScrollTop: 0, filter: '' })
+    input.push('evil')
+    expect(getSavedBrowse('s1', '/ws').expanded).toEqual(['src'])
+    const out = getSavedBrowse('s1', '/ws')
+    out.expanded.push('evil2')
+    expect(getSavedBrowse('s1', '/ws').expanded).toEqual(['src'])
     __resetPreviewStateForTest()
   })
 })

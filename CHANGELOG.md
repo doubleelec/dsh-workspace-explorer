@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.14] - 2026-12-14
+
+- **记住文件浏览位置（按会话）** — 目录展开状态、文件树滚动位置、预览正文滚动位置、搜索词跟预览记忆同桶按会话保存：切走会话再切回，文件夹树展开到哪、滚到哪、搜索框里有什么都原样恢复；没记忆的会话仍默认文件夹页 / Browse position is remembered per session alongside the preview memory: expanded folders, file-tree and preview scroll positions, and the search text all restore when you return to that session.
+
 ## [0.13.13] - 2026-12-14
 
 - **预览记忆按会话隔离** — 页签与预览文件改为按会话分桶保存（会话未知退根目录桶）：同会话再切回来恢复其预览；没记忆的会话默认落在文件夹页；恢复文件已不存在时清记忆并回文件夹页，不再串会话显空预览 / Preview memory is now per-session (falling back to a root-keyed bucket when the session id is unknown): returning to a session restores its preview, sessions without memory land on the Files tab, and a vanished restored file clears the entry and falls back to Files instead of surfacing an empty preview.

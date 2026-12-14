@@ -1,11 +1,12 @@
 /**
  * 预览恢复状态(模块级内存,Panel 卸载后仍保留)。
  *
- * 按会话分桶(0.13.13):每个会话独立记 Tab + 预览文件(root/rel/name/size),
+ * 按会话分桶(0.13.13):每个会话独立记 Tab + 预览文件(root/rel/name/size)
+ * + 浏览位置(展开的目录 rel 列表、文件树滚动、预览滚动、搜索词,0.13.14),
  * 会话 id 未知时以根目录字符串为 key 的单例桶兜底(resume 场景).
- * 同一会话切走再切回恢复其预览;切到没有记忆的会话默认落在文件夹页,
- * 不再把上一个会话的页签状态带过去显空预览。
- * 只记 Tab + 预览文件 + MD/HTML 渲染/源码视图(全局,不随会话分,只是展示偏好);
+ * 同一会话切走再切回恢复其预览与浏览位置;切到没有记忆的会话默认落在
+ * 文件夹页,不再把上一个会话的页签状态带过去显空预览。
+ * 只记 Tab + 预览文件 + 浏览位置 + MD/HTML 渲染/源码视图(全局展示偏好);
  * mermaid 渲染态不记——MermaidBlock 每次挂载都从 idle 开始。
  */
 export type PreviewTab = 'files' | 'preview' | 'settings';
@@ -17,12 +18,22 @@ export interface SavedPreviewRef {
     name: string;
     size: number | null;
 }
+/** 文件浏览位置(0.13.14):展开目录、两处滚动、搜索词;缺省全零/空(无记忆)。 */
+export interface SavedBrowseState {
+    expanded: string[];
+    treeScrollTop: number;
+    previewScrollTop: number;
+    filter: string;
+}
 /** 取该会话记忆的页签(无记忆返回 'files'——切会话没命中就是文件夹页)。 */
 export declare function getSavedTab(sessionId: string | null | undefined, root: string | null): PreviewTab;
 export declare function savePreviewTab(sessionId: string | null | undefined, root: string | null, t: PreviewTab): void;
 export declare function getSavedPreview(sessionId: string | null | undefined, root: string | null): SavedPreviewRef | null;
 export declare function savePreviewRef(sessionId: string | null | undefined, root: string, rel: string, name: string, size: number | null): void;
 export declare function clearSavedPreview(sessionId: string | null | undefined, root: string | null): void;
+/** 浏览位置:取/存整份(存时深拷贝展开列表,防外部 mutate 串扰桶)。 */
+export declare function getSavedBrowse(sessionId: string | null | undefined, root: string | null): SavedBrowseState;
+export declare function saveBrowse(sessionId: string | null | undefined, root: string | null, s: SavedBrowseState): void;
 export declare function getSavedMdView(): MdView;
 export declare function saveMdView(v: MdView): void;
 export declare function getSavedHtmlView(): HtmlView;
