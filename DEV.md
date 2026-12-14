@@ -99,7 +99,12 @@ never needs. If `whoami` comes back unauthenticated, say so and stop —
 do not collect codes from the user. When publishing from inside the DSH
 sandbox, point the cache at the repo's `.tmp` (`$env:npm_config_cache =
 "$PWD/.tmp/npm-cache"` in that pwsh call) or the user-level cache write
-is refused by the sandbox.
+is refused by the sandbox. If a sandbox (non-TTY) publish returns `EOTP`,
+the web-auth link in its output may be masked by log redaction —
+re-run publish from a visible interactive terminal window instead:
+npm's web auth opens the browser, completes in-process after the user
+authorizes there, and the same command publishes; poll `npm view` from
+the agent side to confirm the new `latest`.
 
 ```powershell
 cd <repo>
