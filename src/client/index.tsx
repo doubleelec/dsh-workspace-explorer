@@ -205,6 +205,33 @@ interface PeekResult {
   lineCount?: number | null; startLine?: number; content?: string; hasMore?: boolean
 }
 
+/** 图片缩放:点击看原图(新标签页)、双击在「适应宽度」与「原图尺寸」之间切换。
+ *  fit 态 <img> 自适应容器;full 态宽高回到自然尺寸,由外层滚动条承接溢出。 */
+function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactNode {
+  const [full, setFull] = useState(false)
+  const [broken, setBroken] = useState(false)
+  if (broken) {
+    return <div className={C('dshwe-media-imgwrap')}>
+      <div className={C('dshwe-note')}>{alt}</div>
+    </div>
+  }
+  return (
+    <div className={full ? C('dshwe-media-imgwrap') + ' ' + C('dshwe-media-imgwrap-full') : C('dshwe-media-imgwrap')}>
+      <img
+        className={C('dshwe-media-img')}
+        src={src}
+        alt={alt}
+        loading="lazy"
+        onError={() => setBroken(true)}
+        onClick={(e) => { e.preventDefault(); window.open(src, '_blank', 'noopener') }}
+        onDoubleClick={() => setFull((v) => !v)}
+        title={full ? '双击恢复适应宽度 · 单击在新标签页打开原图' : '双击看原图尺寸 · 单击在新标签页打开'}
+        style={full ? { width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none' } : undefined}
+      />
+    </div>
+  )
+}
+
 /** 媒体文件(图片/PDF/音/视)用浏览器原生元素渲染:字节走宿主受限路由(api/media),
  *  不引任何渲染库;非媒体返回 undefined(走文本预览)。 */
 function MediaPreview(props: { root: string; rel: string; name: string }): React.ReactNode | null {
@@ -221,8 +248,7 @@ function MediaPreview(props: { root: string; rel: string; name: string }): React
   }
   const probeLine = probe === null ? null : <div className={C('dshwe-note')} style={{ fontFamily: 'monospace', fontSize: 11, whiteSpace: 'pre-wrap' }}>{probe}</div>
   if (mt.startsWith('image/')) {
-    return <><img className={C('dshwe-media-img')} src={src} alt={props.name} loading="lazy" onError={onError} />{probeLine}</>
-  }
+    return <ZoomableImage src={src} alt={props.name} />}
   if (mt === 'application/pdf') {
     return <><iframe className={C('dshwe-media-pdf')} src={src} title={props.name} onError={onError} />{probeLine}</>
   }
