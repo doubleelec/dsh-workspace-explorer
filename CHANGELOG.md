@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.13] - 2026-12-14
+
+- **预览记忆按会话隔离** — 页签与预览文件改为按会话分桶保存（会话未知退根目录桶）：同会话再切回来恢复其预览；没记忆的会话默认落在文件夹页；恢复文件已不存在时清记忆并回文件夹页，不再串会话显空预览 / Preview memory is now per-session (falling back to a root-keyed bucket when the session id is unknown): returning to a session restores its preview, sessions without memory land on the Files tab, and a vanished restored file clears the entry and falls back to Files instead of surfacing an empty preview.
+
 ## [0.13.12] - 2026-12-11
 
 - **修复 Mermaid 放大乱套** — 0.13.11 克隆时用正则删掉 SVG 内部全部内联 `style=`，而 mermaid 节点定位与 label 排版全靠内联样式，放大后图当场错乱。改为整段 outerHTML 原样克隆（样式与根宽高全保留），放大层只以 CSS `max-width:100%` 与预览区同一套规则限宽，不碰图内部结构；回归测试锁定「克隆后 style 计数不变」 / Fixed scrambled Mermaid zoom: 0.13.11 stripped every inline `style=` from the cloned SVG, but Mermaid's node placement and label layout live in those inline styles. The zoom now clones the full outerHTML untouched (styles and root size preserved) and the overlay only caps width via the same CSS fit rule as the inline preview; a regression test locks in style preservation.

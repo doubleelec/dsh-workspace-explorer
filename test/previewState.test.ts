@@ -1,34 +1,63 @@
 import { describe, expect, it } from 'vitest'
-import { __resetPreviewStateForTest, getLatestPreviewOpenRequest, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
+import { __resetPreviewStateForTest, clearSavedPreview, getLatestPreviewOpenRequest, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
 
 describe('previewState defaults', () => {
   it('starts on files tab with no saved preview', () => {
     __resetPreviewStateForTest()
-    expect(getSavedTab()).toBe('files')
-    expect(getSavedPreview()).toBe(null)
+    expect(getSavedTab('s1', '/ws')).toBe('files')
+    expect(getSavedPreview('s1', '/ws')).toBe(null)
     expect(getSavedMdView()).toBe('rendered')
     expect(getSavedHtmlView()).toBe('rendered')
   })
 })
 
 describe('save/restore', () => {
-  it('remembers tab + preview ref + md/html view', () => {
+  it('remembers tab + preview ref per session + md/html view', () => {
     __resetPreviewStateForTest()
-    savePreviewTab('preview')
-    savePreviewRef('/ws', 'docs/a.md', 'a.md', 100)
+    savePreviewTab('s1', '/ws', 'preview')
+    savePreviewRef('s1', '/ws', 'docs/a.md', 'a.md', 100)
     saveMdView('source')
     saveHtmlView('source')
-    expect(getSavedTab()).toBe('preview')
-    expect(getSavedPreview()).toEqual({ root: '/ws', rel: 'docs/a.md', name: 'a.md', size: 100 })
+    expect(getSavedTab('s1', '/ws')).toBe('preview')
+    expect(getSavedPreview('s1', '/ws')).toEqual({ root: '/ws', rel: 'docs/a.md', name: 'a.md', size: 100 })
     expect(getSavedMdView()).toBe('source')
     expect(getSavedHtmlView()).toBe('source')
+    // 别的会话不串记忆:无记忆的会话默认文件夹页、无预览
+    expect(getSavedTab('s2', '/ws')).toBe('files')
+    expect(getSavedPreview('s2', '/ws')).toBe(null)
+    __resetPreviewStateForTest()
+  })
+
+  it('keeps sessions isolated even on the same workspace root', () => {
+    __resetPreviewStateForTest()
+    savePreviewRef('s1', '/ws', 'a.md', 'a.md', 1)
+    savePreviewRef('s2', '/ws', 'b.md', 'b.md', 2)
+    savePreviewTab('s1', '/ws', 'settings')
+    expect(getSavedPreview('s1', '/ws')?.rel).toBe('a.md')
+    expect(getSavedPreview('s2', '/ws')?.rel).toBe('b.md')
+    expect(getSavedTab('s1', '/ws')).toBe('settings')
+    expect(getSavedTab('s2', '/ws')).toBe('files')
+    // 清掉只影响自己会话
+    clearSavedPreview('s1', '/ws')
+    expect(getSavedPreview('s1', '/ws')).toBe(null)
+    expect(getSavedPreview('s2', '/ws')?.rel).toBe('b.md')
+    __resetPreviewStateForTest()
+  })
+
+  it('falls back to a root-keyed bucket when session id is unknown', () => {
+    __resetPreviewStateForTest()
+    savePreviewRef(null, '/ws', 'a.md', 'a.md', 1)
+    savePreviewTab(undefined, '/ws', 'preview')
+    expect(getSavedPreview(null, '/ws')?.rel).toBe('a.md')
+    expect(getSavedTab('', '/ws')).toBe('preview')
+    expect(getSavedPreview('s9', '/ws')).toBe(null)
     __resetPreviewStateForTest()
   })
 
   it('only restores when the workspace root matches', () => {
     __resetPreviewStateForTest()
-    savePreviewRef('/ws', 'docs/a.md', 'a.md', 100)
-    const saved = getSavedPreview()
+    savePreviewRef('s1', '/ws', 'docs/a.md', 'a.md', 100)
+    const saved = getSavedPreview('s1', '/ws')
     expect(shouldRestorePreview(saved, '/ws')).toBe(true)
     expect(shouldRestorePreview(saved, '/other')).toBe(false)
     expect(shouldRestorePreview(null, '/ws')).toBe(false)

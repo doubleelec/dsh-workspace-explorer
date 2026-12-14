@@ -1431,6 +1431,27 @@ function setActiveCwd(c: string | null): void {
   activeCwd = c
   cwdListeners.forEach((fn) => fn(c))
 }
+
+/** 当前会话 id(mainView 行;预览记忆按它分桶,切会话各恢复各的) */
+let activeSessionId: string | null = null
+const sessionIdListeners = new Set<(id: string | null) => void>()
+function setActiveSessionId(id: string | null): void {
+  if (id === activeSessionId) return
+  activeSessionId = id
+  sessionIdListeners.forEach((fn) => fn(id))
+}
+function getActiveSessionId(): string | null { return activeSessionId }
+/** 订阅当前会话 id(与 useActiveCwd 同款:模块级值 + 监听集合) */
+function useActiveSessionId(): string | null {
+  const [id, setId] = useState<string | null>(() => activeSessionId)
+  useEffect(() => {
+    const sync = (v: string | null): void => setId((prev) => (prev === v ? prev : v))
+    sessionIdListeners.add(sync)
+    sync(activeSessionId)
+    return () => { sessionIdListeners.delete(sync) }
+  }, [])
+  return id
+}
 /** 通知根目录订阅者(不碰文件缓存;缓存清除仍只归 setActiveRoot 管) */
 function emitRoot(): void {
   const r = getEffectiveRoot()
@@ -1644,6 +1665,10 @@ function Panel(props: {
   onToggleFullscreen: () => void
 }) {
   const cwd = useActiveCwd() ?? undefined
+  // 当前会话 id(预览记忆分桶 key;未知时 previewState 退根目录桶)
+  const sessionId = useActiveSessionId()
+  const sessionIdRef = useRef<string | null>(sessionId)
+  sessionIdRef.current = sessionId
 
   const effRoot = useEffectiveRoot()
   const [root, setRoot] = useState<string | null>(() => effRoot)
@@ -1653,7 +1678,7 @@ function Panel(props: {
   const [preview, setPreview] = useState<{ entry: WsEntry; loading: boolean; data: PeekResult | null; error: string | null; page: number; mode: 'preview' | 'edit'; editContent: string; dirty: boolean; saving: boolean; saveError: string | null } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [selAnchor, setSelAnchor] = useState<string | null>(null)
-  const [tab, setTab] = useState<'files' | 'preview' | 'settings'>(() => getSavedTab())
+  const [tab, setTab] = useState<'files' | 'preview' | 'settings'>(() => getSavedTab(getActiveSessionId(), getEffectiveRoot()))
   // MD/HTML 渲染视图切换(切文件时重置为渲染视图;重开弹窗时恢复记忆)
   const [mdView, setMdView] = useState<'rendered' | 'source'>(() => getSavedMdView())
   const [htmlView, setHtmlView] = useState<'rendered' | 'source'>(() => getSavedHtmlView())
@@ -1683,11 +1708,25 @@ function Panel(props: {
     }
   }, [])
 
+  // 离开当前会话/根目录前,把可见状态存回旧会话桶(切走再切回原样恢复);
+  // 状态全程只写 previewState,Panel 内不另存镜像——恢复以桶为准。
+  const persistSessionState = useCallback((sid: string | null, r: string | null): void => {
+    savePreviewTab(sid, r, tabRef.current)
+    const e = previewRef.current?.entry
+    if (e && r !== null) savePreviewRef(sid, r, e.rel, e.name, e.size)
+  }, [])
+  const tabRef = useRef(tab)
+  tabRef.current = tab
+  const previewRef = useRef(preview)
+  previewRef.current = preview
+
   useEffect(() => {
     if (root === null) return
     setDirs({}); setExpanded({}); setSelected(new Set()); setSelAnchor(null)
     void loadDir(root, '')
-    // 同 root 才恢复上次预览(重开弹窗即回到上次文件;root 切换则不清记忆,切回来还能恢复);
+    // 同会话同 root 才恢复上次预览(重开弹窗/切回该会话即回到上次文件);
+    // 没命中的会话(无记忆或文件已不存在/读失败在 loadPreviewPage 里回落)默认文件夹页,
+    // 不把上一个会话的 preview 页签带过去显空预览(0.13.13)。
     // 若期间有接管转交请求待消费,以它为准,不恢复旧预览覆盖它。
     const pending = getLatestPreviewOpenRequest()
     if (pending !== null && pending.root === root && pending.seq > handledOpenSeqRef.current) {
@@ -1697,25 +1736,41 @@ function Panel(props: {
         0,
       )
       setTab('preview')
-      savePreviewTab('preview')
+      savePreviewTab(sessionId, root, 'preview')
     } else {
-      const saved = getSavedPreview()
+      const saved = getSavedPreview(sessionId, root)
       if (shouldRestorePreview(saved, root)) {
         setMdView(getSavedMdView())
         setHtmlView(getSavedHtmlView())
+        setTab('preview')
+        // 恢复读失败(文件已删/不可读):清掉这条坏记忆并回文件夹页,不停在报错预览
         void loadPreviewPage(
           { name: saved.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${saved.rel}`, rel: saved.rel, size: saved.size },
           0,
-        )
+        ).then(() => {
+          const cur = previewRef.current
+          if (cur !== null && cur.error !== null && cur.entry.rel === saved.rel) {
+            clearSavedPreview(sessionId, root)
+            savePreviewTab(sessionId, root, 'files')
+            setPreview(null)
+            setTab('files')
+          }
+        })
       } else {
         setPreview(null)
+        setTab(getSavedTab(sessionId, root) === 'preview' ? 'files' : getSavedTab(sessionId, root))
       }
     }
     // 同步工作区根目录给 @ 触发源
     setActiveRoot(root)
-    return () => setActiveRoot(null)
+    const prevSid = sessionId
+    const prevRoot = root
+    return () => {
+      persistSessionState(prevSid, prevRoot)
+      setActiveRoot(null)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [root, loadDir])
+  }, [root, sessionId, loadDir])
 
   // 噪声目录开关变化时,重新加载已展开的目录 + 清除 @ 触发源的文件缓存
   useEffect(() => {
@@ -1789,9 +1844,9 @@ function Panel(props: {
     saveMdView('rendered')
     setHtmlView('rendered')
     saveHtmlView('rendered')
-    if (root !== null) savePreviewRef(root, entry.rel, entry.name, entry.size)
+    if (root !== null) savePreviewRef(sessionId, root, entry.rel, entry.name, entry.size)
     setTab('preview')
-    savePreviewTab('preview')
+    savePreviewTab(sessionId, root, 'preview')
     void loadPreviewPage(entry, 0)
   }
   // 接管转交落点:右栏正文选中文件后发 PreviewOpenRequest,这里转成弹窗预览页打开。
@@ -2120,7 +2175,7 @@ function Panel(props: {
     } else if (mdRendered && mdView === 'rendered') {
       // 放大内嵌图前把恢复记忆钉在当前 md 上:zoom 层关闭路径异常时重开也回到 md,
       // 而不是被中途打开过的图片文件顶掉(放大本身不改 preview 状态,这是双保险)。
-      if (root !== null) savePreviewRef(root, preview.entry.rel, preview.entry.name, preview.entry.size)
+      if (root !== null) savePreviewRef(sessionId, root, preview.entry.rel, preview.entry.name, preview.entry.size)
       contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: root ?? '', mdRel: preview.entry.rel })}</div>
     } else if (htmlRendered && htmlView === 'rendered') {
       // 简单 HTML 渲染:sandbox 空(禁脚本/同源/表单/顶层跳转)只做静态展示,无清洗器依赖
@@ -2169,7 +2224,7 @@ function Panel(props: {
                 </button>
               ) : null}
               {canEdit ? <button type="button" className={C('dshwe-prevbtn')} onClick={() => void enterEditMode()}>{tr('edit')}</button> : null}
-              <button type="button" className={C('dshwe-icobtn')} onClick={() => { setPreview(null); clearSavedPreview(); setTab('files'); savePreviewTab('files') }} title={tr('close.preview')} aria-label={tr('close.preview')}>
+              <button type="button" className={C('dshwe-icobtn')} onClick={() => { setPreview(null); clearSavedPreview(sessionId, root); setTab('files'); savePreviewTab(sessionId, root, 'files') }} title={tr('close.preview')} aria-label={tr('close.preview')}>
                 <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" /></svg>
               </button>
             </>
@@ -2239,17 +2294,17 @@ function Panel(props: {
       <div className={C('dshwe-tabs')} role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'files'}
           className={C('dshwe-tab') + (tab === 'files' ? ` ${C('dshwe-tab-on')}` : '')}
-          onClick={() => { setTab('files'); savePreviewTab('files') }}>
+          onClick={() => { setTab('files'); savePreviewTab(sessionId, root, 'files') }}>
           <TabFolderSvg /><span>{tr('tab.files')}</span><span className={C('dshwe-tab-ind')} />
         </button>
         <button type="button" role="tab" aria-selected={tab === 'preview'}
           className={C('dshwe-tab') + (tab === 'preview' ? ` ${C('dshwe-tab-on')}` : '')}
-          onClick={() => { setTab('preview'); savePreviewTab('preview') }}>
+          onClick={() => { setTab('preview'); savePreviewTab(sessionId, root, 'preview') }}>
           <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true"><path d="M1.5 8s2.6-4.5 6.5-4.5S14.5 8 14.5 8 11.9 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" /></svg><span>{tr('tab.preview')}</span><span className={C('dshwe-tab-ind')} />
         </button>
         <button type="button" role="tab" aria-selected={tab === 'settings'}
           className={C('dshwe-tab') + (tab === 'settings' ? ` ${C('dshwe-tab-on')}` : '')}
-          onClick={() => { setTab('settings'); savePreviewTab('settings') }}>
+          onClick={() => { setTab('settings'); savePreviewTab(sessionId, root, 'settings') }}>
           <GearSvg /><span>{tr('tab.settings')}</span><span className={C('dshwe-tab-ind')} />
         </button>
       </div>
@@ -2581,6 +2636,11 @@ export function apply(ctx: CtxLike): void {
         const main = rows.find((r) => (((r.retainedBy as { mainView?: number } | undefined)?.mainView) ?? 0) > 0)
         const firstId = snap.ids && snap.ids.length > 0 ? snap.ids[0] : undefined
         const cwd = main?.cwd ?? (firstId !== undefined && snap.byId !== undefined ? snap.byId[firstId]?.cwd : undefined) ?? rows[0]?.cwd ?? null
+        // 当前会话 id(mainView 行;预览记忆按它分桶。无 mainView 行退第一行)
+        const mainId = main !== undefined
+          ? (Object.keys(snap.byId ?? {}).find((id) => snap.byId?.[id] === main) ?? null)
+          : (firstId ?? null)
+        setActiveSessionId(mainId)
         // 顺带把每会话 cwd 灌进表(右栏接管按地址 sessionId 查根;先于 setActiveCwd,订阅它的正文重渲染时已就绪)
         if (snap.byId) {
           let cwdsChanged = false

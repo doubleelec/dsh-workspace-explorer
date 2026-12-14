@@ -1,9 +1,12 @@
 /**
  * 预览恢复状态(模块级内存,Panel 卸载后仍保留)。
  *
- * 只记 Tab + 预览文件(root/rel/name/size) + MD/HTML 渲染/源码视图;
- * mermaid 渲染态不记——MermaidBlock 每次挂载都从 idle 开始,
- * 重开预览即回到「渲染图表」按钮,不自动拉 CDN。
+ * 按会话分桶(0.13.13):每个会话独立记 Tab + 预览文件(root/rel/name/size),
+ * 会话 id 未知时以根目录字符串为 key 的单例桶兜底(resume 场景).
+ * 同一会话切走再切回恢复其预览;切到没有记忆的会话默认落在文件夹页,
+ * 不再把上一个会话的页签状态带过去显空预览。
+ * 只记 Tab + 预览文件 + MD/HTML 渲染/源码视图(全局,不随会话分,只是展示偏好);
+ * mermaid 渲染态不记——MermaidBlock 每次挂载都从 idle 开始。
  */
 export type PreviewTab = 'files' | 'preview' | 'settings';
 export type MdView = 'rendered' | 'source';
@@ -14,16 +17,17 @@ export interface SavedPreviewRef {
     name: string;
     size: number | null;
 }
-export declare function getSavedTab(): PreviewTab;
-export declare function savePreviewTab(t: PreviewTab): void;
-export declare function getSavedPreview(): SavedPreviewRef | null;
-export declare function savePreviewRef(root: string, rel: string, name: string, size: number | null): void;
-export declare function clearSavedPreview(): void;
+/** 取该会话记忆的页签(无记忆返回 'files'——切会话没命中就是文件夹页)。 */
+export declare function getSavedTab(sessionId: string | null | undefined, root: string | null): PreviewTab;
+export declare function savePreviewTab(sessionId: string | null | undefined, root: string | null, t: PreviewTab): void;
+export declare function getSavedPreview(sessionId: string | null | undefined, root: string | null): SavedPreviewRef | null;
+export declare function savePreviewRef(sessionId: string | null | undefined, root: string, rel: string, name: string, size: number | null): void;
+export declare function clearSavedPreview(sessionId: string | null | undefined, root: string | null): void;
 export declare function getSavedMdView(): MdView;
 export declare function saveMdView(v: MdView): void;
 export declare function getSavedHtmlView(): HtmlView;
 export declare function saveHtmlView(v: HtmlView): void;
-/** 同 root 才恢复预览(工作区切换后旧 rel 不再有效)。 */
+/** 同会话 + 同 root 才恢复预览(会话桶已隔离后主要防根目录变化让旧 rel 失效)。 */
 export declare function shouldRestorePreview(saved: SavedPreviewRef | null, root: string | null): saved is SavedPreviewRef;
 export interface PreviewOpenRequest {
     root: string;
