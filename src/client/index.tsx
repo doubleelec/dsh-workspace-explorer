@@ -211,16 +211,42 @@ function MediaPreview(props: { root: string; rel: string; name: string }): React
   const mt = mediaTypeOf(props.name)
   if (mt === undefined) return null
   const src = mediaFileUrl(props.root, props.rel)
+  const [probe, setProbe] = useState<string | null>(null)
+  useEffect(() => {
+    if (!mt.startsWith('video/') && !mt.startsWith('audio/')) return
+    let cancelled = false
+    void (async (): Promise<void> => {
+      try {
+        const res = await fetch(src, { headers: { Range: 'bytes=0-1' } })
+        if (cancelled) return
+        const cr = res.headers.get('content-range')
+        const cl = res.headers.get('content-length')
+        const ar = res.headers.get('accept-ranges')
+        setProbe(`HTTP ${res.status} · content-range: ${cr ?? '(none)'} · length: ${cl ?? '(none)'} · accept-ranges: ${ar ?? '(none)'}`)
+      } catch (err) {
+        if (!cancelled) setProbe(`probe error: ${String((err as Error)?.message ?? err)}`)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [src, mt])
+  const onError = (e: React.SyntheticEvent<HTMLMediaElement | HTMLImageElement | HTMLIFrameElement>): void => {
+    const el = e.currentTarget as HTMLMediaElement
+    const code = el.error?.code
+    const msg = el.error?.message ?? ''
+    const label = code === 1 ? 'ABORTED' : code === 2 ? 'NETWORK' : code === 3 ? 'DECODE' : code === 4 ? 'SRC_NOT_SUPPORTED' : 'UNKNOWN'
+    setProbe((prev) => `${prev ?? ''}\nmedia.error code=${code ?? '?'} (${label})${msg ? ' · ' + msg : ''}`)
+  }
+  const probeLine = probe === null ? null : <div className={C('dshwe-note')} style={{ fontFamily: 'monospace', fontSize: 11, whiteSpace: 'pre-wrap' }}>{probe}</div>
   if (mt.startsWith('image/')) {
-    return <img className={C('dshwe-media-img')} src={src} alt={props.name} loading="lazy" />
+    return <><img className={C('dshwe-media-img')} src={src} alt={props.name} loading="lazy" onError={onError} />{probeLine}</>
   }
   if (mt === 'application/pdf') {
-    return <iframe className={C('dshwe-media-pdf')} src={src} title={props.name} />
+    return <><iframe className={C('dshwe-media-pdf')} src={src} title={props.name} onError={onError} />{probeLine}</>
   }
   if (mt.startsWith('audio/')) {
-    return <audio className={C('dshwe-media-av')} controls preload="metadata" src={src} />
+    return <><audio className={C('dshwe-media-av')} controls preload="metadata" src={src} onError={onError} />{probeLine}</>
   }
-  return <video className={C('dshwe-media-av')} controls preload="metadata" src={src} />
+  return <><video className={C('dshwe-media-av')} controls preload="metadata" src={src} onError={onError} />{probeLine}</>
 }
 interface TreeResult { ok: boolean; error?: string; name?: string; entries?: WsEntry[]; entryCount?: number; truncated?: boolean }
 interface ConfigResult { ok: boolean; ignore?: string[]; max?: number; peekMaxLines?: number }
