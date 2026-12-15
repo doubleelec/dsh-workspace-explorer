@@ -16,7 +16,7 @@ Test on the dev profile (3090) first, then ship via `scripts/setup.ps1` — its 
 
 ## Publishing to npm
 
-Default dist-tag is `alpha`, not `latest`: publish with `npm publish --tag alpha` first, verify on 3090 / a real install, and promote to `latest` (`npm dist-tag add @doubleelec/dsh-file-pop@<version> latest`) only on explicit user instruction. A direct-to-`latest` release exposed every user to bugs before verification (e.g. 0.14.0 `duplicate exact route` on reload, fixed in 0.14.1). Full release path: see `DEV.md` “Publishing to npm”.
+Default dist-tag is `alpha`, not `latest`. Release verification is a four-step gate, in order, none skippable: (1) verified on the dev profile (3090); (2) verified on this machine's web profile (3080); (3) published to `alpha` (`npm publish --tag alpha`); (4) installed and verified in a remote real environment. Only then promote to `latest` (`npm dist-tag add @doubleelec/dsh-file-pop@<version> latest`) on explicit user instruction. A direct-to-`latest` release exposed every user to bugs before verification (e.g. 0.14.0 `duplicate exact route` on reload, fixed in 0.14.1). Full release path: see `DEV.md` “Publishing to npm”.
 
 ## Python / pytest
 

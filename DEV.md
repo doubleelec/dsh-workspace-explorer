@@ -82,12 +82,18 @@ profile; dev must use `dsh --profile dev --port 3090`.
 
 ## Publishing to npm
 
-**Default dist-tag is `alpha`, not `latest`.** A release goes out with
-`npm publish --tag alpha` first and is promoted to `latest` only after it
-has been verified on the dev profile (3090) and on a real install — promote
-with `npm dist-tag add @doubleelec/dsh-file-pop@<version> latest`
-(explicit user instruction required). Publishing straight to `latest`
-exposed every user to the 0.14.0 reload bug (`duplicate exact route
+**Default dist-tag is `alpha`, not `latest`.** Release verification is a
+four-step gate, in order — no step may be skipped or reordered:
+
+1. Verified on the dev profile (3090).
+2. Verified on this machine's web profile (3080).
+3. Published to the `alpha` dist-tag (`npm publish --tag alpha`).
+4. Installed and verified in a remote real environment.
+
+Only after all four pass may the release be promoted to `latest` with
+`npm dist-tag add @doubleelec/dsh-file-pop@<version> latest` (explicit
+user instruction required). Publishing straight to `latest` exposed every
+user to the 0.14.0 reload bug (`duplicate exact route
 /dsh-we/api/config`, fixed in 0.14.1) before anyone could catch it.
 
 Daily installs use a local mirror, but **publishing must go to the official
@@ -139,13 +145,15 @@ npm whoami --registry=https://registry.npmjs.org/
 npm run build
 npm run typecheck
 
-# 3) publish to `alpha` first (default), promote to `latest` after
-#    verification + explicit user instruction
+# 3) VERIFY first (in order): dev profile :3090, then this machine's
+#    web profile :3080 — both must pass before anything is published
+
+# 4) publish to `alpha` (default dist-tag), never straight to `latest`
 npm publish --tag alpha --registry=https://registry.npmjs.org/
-#    ... verify on 3090 / a real install, then promote:
+#    ... install + verify in a remote real environment, then promote:
 # npm dist-tag add @doubleelec/dsh-file-pop@<version> latest --registry=https://registry.npmjs.org/
 
-# 4) verify propagation, then tag the source
+# 5) verify propagation, then tag the source
 #    (versions list first, then dist-tags.latest; allow several minutes)
 npm view @doubleelec/dsh-workspace-explorer versions --json --registry=https://registry.npmjs.org/ --prefer-online
 npm view @doubleelec/dsh-workspace-explorer dist-tags.latest --registry=https://registry.npmjs.org/ --prefer-online
