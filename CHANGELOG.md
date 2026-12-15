@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.14.1] - 2026-12-15
+
+- **修复插件重载时路由残留致启用失败** — 宿主端 `webServer.register()` 返回的 disposer 原先被丢弃、也没用 `ctx.effect` 包起来，插件重组/重载时旧路由还留在表里，新一次 `apply()` 注册第一条 `/dsh-we/api/config` 即撞 `duplicate exact route`、整个插件启用失败。改为 `ctx.effect` 持有全部 disposer，重组先删旧路由再注册；回归测试锁「清理后可再次 apply」 / Fixed stale-route collision on reload: host route disposers from `webServer.register()` were dropped instead of being held in `ctx.effect`, so after a reload/recompose the old routes lingered and the next `apply()` died on `duplicate exact route` for `/dsh-we/api/config`. Registration is now wrapped in `ctx.effect` and releases every disposer on unload.
+
 ## [0.14.0] - 2026-12-15
 
 - **改名 File Pop（`@doubleelec/dsh-file-pop`）** — 原名与上游同名插件在市场搜索里撞车、默认排不上；查重后 npm/GitHub 均空缺的 `dsh-file-pop` 上位（deck/lock 系均已被占用）。包名与展示名切换，插件 id 保持 `elec-workspace-explorer` 不变，已装用户原地升级；setup 脚本同步改名并带旧目录迁移清理。README 与市场介绍同步重写为真实优势，截图换成当前界面 / Renamed to File Pop (`@doubleelec/dsh-file-pop`): the old name collided with the upstream plugin in store search. Name was checked free on npm and GitHub (deck/lock variants are taken). Package and display names switch; plugin id stays `elec-workspace-explorer` so existing installs upgrade in place. Store listing and README rewritten around current strengths with fresh screenshots.

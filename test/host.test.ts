@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildTreeNodes, cfg, lineIndexCache, listDir, parseRange, readGitBranch, readLinesPage, resolveRel, sniffBinary } from '../src/index'
+import plugin, { buildTreeNodes, cfg, lineIndexCache, listDir, parseRange, readGitBranch, readLinesPage, resolveRel, sniffBinary } from '../src/index'
 
 let dir: string
 
@@ -204,7 +204,7 @@ describe('peek whole 上限(预览整读 ≤512KB,超限回落分页)', () => {
   async function callPeek(body: Record<string, unknown>): Promise<Record<string, any>> {
     const plugin = (await import('../src/index')).default as any
     const routes: any[] = []
-    plugin.apply({ webServer: { register: (r: any) => routes.push(r) } })
+    plugin.apply({ webServer: { register: (r: any) => routes.push(r) }, effect: (fn: any) => fn() })
     const peek = routes.find((r) => r.path === '/dsh-we/api/peek')!.handler
     const raw = JSON.stringify(body)
     const req: any = {
@@ -380,7 +380,7 @@ describe('api/media (streamed media + Range)', () => {
   }> {
     const plugin = (await import('../src/index')).default as any
     const routes: any[] = []
-    plugin.apply({ webServer: { register: (r: any) => routes.push(r) } })
+    plugin.apply({ webServer: { register: (r: any) => routes.push(r) }, effect: (fn: any) => fn() })
     const media = routes.find((r) => r.path === '/dsh-we/api/media')!.handler
     const chunks: Buffer[] = []
     const resHeaders: Record<string, string> = {}
@@ -460,5 +460,42 @@ describe('parseRange', () => {
     expect(parseRange('bytes=0-1,4-5', 16)).toBe(null)
     expect(parseRange(undefined, 16)).toBe(null)
     expect(parseRange('items=0-1', 16)).toBe(null)
+  })
+})
+
+describe('路由注册生命周期(重载不残留 → 不撞 duplicate exact route)', () => {
+  // 真实 webServer.register 返回 disposer 且对重复 exact 路径抛错。
+  // apply 必须用 ctx.effect 持有 disposer:插件重组/重载时 effect 清理先删旧路由,
+  // 否则第二次 apply() 注册第一条 /dsh-we/api/config 即因残留而整个失败。
+  function fakeCtx() {
+    const paths = new Set<string>()
+    const cleanups: Array<() => void> = []
+    const ctx: any = {
+      webServer: {
+        register(route: { path: string }) {
+          if (paths.has(route.path)) throw new Error(`duplicate exact route "${route.path}"`)
+          paths.add(route.path)
+          return () => { paths.delete(route.path) }
+        },
+      },
+      effect(fn: () => (() => void) | void) {
+        const cleanup = fn()
+        cleanups.push(typeof cleanup === 'function' ? cleanup : () => {})
+      },
+    }
+    return { ctx, paths, cleanups }
+  }
+
+  it('effect 清理后可再次 apply 且不撞重复路由', () => {
+    const { ctx, paths, cleanups } = fakeCtx()
+    ;(plugin as any).apply(ctx)
+    const firstPaths = [...paths]
+    expect(firstPaths.length).toBeGreaterThan(0)
+    expect(firstPaths).toContain('/dsh-we/api/config')
+    // 模拟重组/重载:ctx.effect 的清理先执行(顺序与 Cordis 一致)
+    cleanups.splice(0).forEach((fn) => fn())
+    expect(paths.size).toBe(0)
+    expect(() => (plugin as any).apply(ctx)).not.toThrow()
+    expect([...paths].sort()).toEqual(firstPaths.sort())
   })
 })
