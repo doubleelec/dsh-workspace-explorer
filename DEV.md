@@ -78,6 +78,7 @@ profile; dev must use `dsh --profile dev --port 3090`.
 - No panel after refresh → check the symlink target (dev) or re-run the setup script (prod).
 - Edits not showing → you forgot `npm run build` (the symlink links the directory, it doesn't build).
 - Port 3090 busy → `netstat -ano | Select-String ':3090 '` then `taskkill /PID <PID> /F`.
+- Starting 3090: `dsh --profile dev --port 3090 --no-open` (flag form; `dsh --profile dev web --port 3090` errors with `too many arguments ... web`, and omitting `--port` does not bind 3090). The dev copy is a symlink to this repo, so a fresh build is served on the next page load — no reinstall needed.
 
 ## Publishing to npm
 
