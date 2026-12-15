@@ -1,8 +1,8 @@
-# dsh-workspace-explorer
+# File Pop — dsh-file-pop
 
-> Self-maintained by [doubleelec](https://github.com/doubleelec) — based on
+> Self-maintained by [doubleelec](https://github.com/doubleelec) — evolved from
 > [Jiyr0119/dsh-workspace-explorer](https://github.com/Jiyr0119/dsh-workspace-explorer) v0.7.1 (MIT).
-> npm package: `@doubleelec/dsh-workspace-explorer`.
+> npm package: `@doubleelec/dsh-file-pop` (renamed from `@doubleelec/dsh-workspace-explorer` at 0.14.0; plugin id unchanged, existing installs upgrade in place).
 
 [![License](https://img.shields.io/github/license/doubleelec/dsh-workspace-explorer)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/doubleelec/dsh-workspace-explorer)](https://github.com/doubleelec/dsh-workspace-explorer/stargazers)
@@ -12,44 +12,34 @@
   ⭐ If you find this useful, give it a Star — it makes the maintainer's day &nbsp;·&nbsp; <a href="https://github.com/doubleelec/dsh-workspace-explorer">★ Give a Star</a>
 </p>
 
-> A workspace file explorer for the DeepSeek Harness Web UI: a **“Workspace Files” capsule button in the session header** (feature name + folder icon, beside the Session log button) opens an animated popup showing the current workspace's directory tree — click a file to preview it, share it into the chat with one click, or drag it into the composer.
+> **Click a file in the conversation, it pops open right here.** File Pop is a workspace file panel for the DeepSeek Harness Web UI: a “Workspace Files” capsule in the session header opens a floating panel with the current workspace tree — and files you click *anywhere in the session* (including “edited files” cards) land directly in this panel's Preview tab, instead of bouncing you into the right sidebar and back.
 
-Inspired by the VS Code / Cursor project tree, filling the gap of a missing directory view in DSH after workspaces are added.
+DSH's built-in sidebar can open files too — File Pop's edge is that everything happens **without leaving the conversation**: preview, edit, reference-insert and media rendering all live in one popup that remembers where you were, per session.
 
-## Why this plugin
+## Why File Pop
 
-- **Preview first, never misfire** — clicking a file row opens it in a dedicated Preview tab instead of unexpectedly injecting text into your draft. Sharing is an explicit act: the arrow button at the row's head, `⏎`, points toward the composer at the bottom-left — the icon says where the file is going. Closing and reopening the panel restores the tab, the previewed file and the Markdown view.
-- **Markdown that reads like Markdown** — `.md` / `.mdx` files render formatted (headings, lists, code blocks, quotes, tables, task lists) with a one-click source toggle. `mermaid` blocks render on demand via CDN lazy-load. Zero-dependency renderer built on React elements — XSS-safe by construction, no sanitizer needed.
-- **Reference anything in one motion** — single click to share, drag & drop to the caret, Shift / ⌘ multi-select batch insert, or type `@` in the composer to fuzzy-find any file (up to 5000 entries, 10 levels deep) even with the panel closed.
-- **Edit without leaving** — preview panel turns into an editor (Save / Discard / Cancel) with external-change detection on save; writes go straight to disk.
-- **Fullscreen when it matters** — one click in the header expands the popup over the whole session area for big files and long Markdown; click again (or `Esc`) to go back.
-- **Stays out of the way** — the popup measures itself live between the session header and the composer, never covers the input box; size is corner-draggable with localStorage memory (double-click resets). Noise dirs hidden, sizes shown, relative/absolute reference format — all live-tunable.
+- **Files pop open where you click** — clicking a file (or an “edited files” entry) in the session opens it straight in the popup Preview tab and closes the sidebar tab behind it; no sidebar flash-and-switch, and hovering edited-file cards no longer pops a comparison preview in your face. Turn the takeover off in Settings and the built-in preview resumes untouched.
+- **It remembers where you were — per session** — the open tab, the previewed file, expanded folders, tree/preview scroll positions and the search text are all remembered **per session**: switch away and back and you are exactly where you left off; a session with no memory lands on the Files tab, never on an empty preview.
+- **Point at anything, in one motion** — click a row to preview, `⏎` (head button) to insert the `@path` reference at the caret, drag files/folders into the composer, Shift/⌘ multi-select batch insert, or just type `@` in the composer to fuzzy-find any file (up to 5000 entries, 10 levels deep) even with the panel closed.
+- **Reads like the web** — Markdown renders formatted (headings, tables, task lists…), `mermaid` blocks render on demand with a click, embedded `![images]` load on click behind a framed placeholder, and images/PDF/audio/video preview natively in the browser (streamed through a root-constrained host route, with Range support for big videos). One-click source toggle everywhere; zero-dependency, XSS-safe by construction.
+- **Zoom that behaves** — embedded images and Mermaid diagrams zoom to a fullscreen overlay sized to the screen width (click / `Esc` to return); standalone images zoom the same way on click.
+- **Edit without leaving** — the preview panel edits in place with external-change detection; writes go straight to disk, and external edits auto-reload the preview (unsaved edits only get a notice).
+- **Fullscreen covers the composer** — one click expands over the whole session area (down to 8px above the viewport bottom) for big files and long documents; the branch pill in the header follows your current git branch live.
 
-## 🖥 Demo
-
-![dsh-workspace-explorer demo](demo/preview.gif)
-
-*Demo GIF (recorded at v0.5.1): the **“Workspace Files” pill entry**, multi-select batch insert, folder drag → compact tree text, paged preview, and the settings tab. The newer Preview tab, file editing and Markdown rendering are shown in the screenshots below.*
-
-<details>
-<summary><b>Screenshots</b></summary>
+## 🖥 Screenshots
 
 ![Panel](assets/screenshots/panel.png)
 
-![File tree](assets/screenshots/tree.png)
+![Markdown rendering with embedded images](assets/screenshots/markdown.png)
 
-![Split-view preview](assets/screenshots/preview.png)
+![Image preview](assets/screenshots/image.png)
 
 ![Edit mode](assets/screenshots/edit.png)
-
-![Insert & send](assets/screenshots/insert.png)
-
-</details>
 
 ## Features
 
 - 📂 **Animated popup** — a **“Workspace Files” capsule button** (feature name + folder icon, same style as the native **Session log** download button) sits in the session header and opens a floating panel with a spring-like fade/scale-in animation; the popup is measured live to sit **between the session header and the composer** (the chat area's right side), so it never covers the input box. **Corner-drag to resize** (width + height, persisted to localStorage, double-click resets)
-- 🗂 **Top tab bar** — Files / Preview / Settings; the Settings page tunes behavior live (hide noise dirs, show sizes, reference format) and mirrors into DSH Settings → Workspace Explorer
+- 🗂 **Top tab bar** — Files / Preview / Settings; the Settings page tunes behavior live (hide noise dirs, show sizes, reference format) and mirrors into DSH Settings → File Pop
 - 🗂 **Lazy-loading tree** — directories load on demand; noise dirs (`node_modules`, `.git`, `dist`, `__pycache__`, …) are hidden automatically
 - 🎨 **File-type icons** — filled, color-coded document badges per extension (TS / JS / Python / JSON / Markdown / image / config / shell, …); amber folders that brighten when expanded; the actively previewed file gets a blue dot
 - 🖱 **Click to preview** — click a file row (or `Enter` / `Space`) to open it in the Preview tab; the **⏎ button** at the row's head inserts the `@path` reference into the composer (`@` / `i` shortcut works too). The tab, the file and the rendered/source view survive panel close/reopen.
@@ -73,7 +63,7 @@ Inspired by the VS Code / Cursor project tree, filling the gap of a missing dire
 One command installs the full plugin — no build step, no config changes. The npm package ships a native host half (`lib/index.js`, webServer JSON routes `/dsh-we/api/list|peek|tree|config|write`) **and** a browser bundle (`lib/client.js` via `dsh.plugin.json`).
 
 ```bash
-dsh plugin --profile web add -w @doubleelec/dsh-workspace-explorer@latest
+dsh plugin --profile web add -w @doubleelec/dsh-file-pop@latest
 ```
 
 (or click the install button in the DSH market). After install, a **“Workspace Files” pill (name + icon)** appears in the session header; restart or hard-refresh the web UI if needed. This is the zero-config, no-build path.
@@ -87,12 +77,11 @@ dsh plugin --profile web add -w @doubleelec/dsh-workspace-explorer@latest
 1. Click the **“Workspace Files” pill** (feature name + folder icon) at the top right of the session header, beside the Session log button, to open the popup.
 2. Expand directories to browse files; **click a file to preview it**.
 3. Click the **⏎ button** at a row's head (or drag the file into the composer, or type `@` + filename) to reference it, then send.
-4. Use the **Settings** tab at the top of the popup (or DSH Settings → Workspace Explorer) to adjust panel behavior.
+4. Use the **Settings** tab at the top of the popup (or DSH Settings → File Pop) to adjust panel behavior.
 
 ## Version
 
-Current version **v0.10.4** — **mermaid fit/actual-size toggle** (diagrams fit the panel by default, one click for actual-size scrolling) plus the fixes below.
-See [CHANGELOG.md](./CHANGELOG.md) for release notes.
+Current version **v0.14.0** — renamed to `dsh-file-pop` with takeover-via-own-kind hardening for desktop hosts. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 ## Roadmap
 

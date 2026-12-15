@@ -1,8 +1,8 @@
 {
   "id": "dsh-external/elec-workspace-explorer",
-  "version": "0.13.17",
+  "version": "0.14.0",
   "main": "./lib/index.js",
-  "description": "工作区文件资源管理器:右侧面板展示目录树,点击/拖拽插入文件引用,含搜索/预览/国际化。Workspace file explorer panel with click/drag references, search, preview, i18n.",
+  "description": "File Pop:点会话里的文件直接弹窗预览(不经右侧边栏),含目录树/搜索/预览编辑/@引用/媒体与 Markdown 渲染/分支胶囊/按会话记忆。File Pop: click a file in-session and it pops open here — tree, search, preview/edit, media & Markdown rendering, branch pill, per-session memory.",
   "engines": {
     "dsh": ">=0.1.1"
   },

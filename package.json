@@ -1,7 +1,7 @@
 {
-  "name": "@doubleelec/dsh-workspace-explorer",
-  "version": "0.13.17",
-  "description": "DeepSeek Harness 工作区文件资源管理器(原生插件):右侧面板展示工作区目录树,点击/拖拽插入文件引用,含搜索/预览/国际化 | Native DSH plugin: workspace file-tree panel with click/drag references, search, preview, i18n.",
+  "name": "@doubleelec/dsh-file-pop",
+  "version": "0.14.0",
+  "description": "File Pop — 点文件直达弹窗预览的工作区文件面板:会话里点文件直接在本插件弹窗预览,含目录树/搜索/预览编辑/媒体与 Markdown 渲染/分支胶囊/按会话记忆 | File Pop: click a file in-session and it pops open here — file tree, search, preview & edit, media/Markdown/Mermaid rendering, branch pill, per-session memory.",
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",

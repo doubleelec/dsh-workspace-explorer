@@ -1,8 +1,8 @@
 {
   "id": "elec-workspace-explorer",
-  "name": "工作区文件面板 (Workspace Explorer)",
-  "version": "0.13.17",
-  "description": "右侧弹出面板展示当前工作区目录文件树,顶部 Tab 切换文件/设置,点击或拖拽文件引用到聊天输入框发送给大模型",
+  "name": "File Pop (文件直达弹窗)",
+  "version": "0.14.0",
+  "description": "点会话里的文件直接在本插件弹窗预览,不经右侧边栏:目录树/搜索/预览编辑/@引用/媒体与 Markdown 渲染/按会话记忆浏览位置与预览",
   "kind": "dynamic-cordis-plugin",
   "platforms": {
     "host": "src/index.ts",

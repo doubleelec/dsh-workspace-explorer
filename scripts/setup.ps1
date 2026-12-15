@@ -133,7 +133,7 @@ if (Test-Path $scopeDir) {
 if ($failures.Count -gt 0) { $failures | ForEach-Object { Write-Host "  FAIL: $_" -ForegroundColor Red }; throw "preflight failed — refusing to apply to 3080 (web profile untouched)." }
 Write-Host 'preflight ok.' -ForegroundColor Green
 # 3090 freshness is a warning only: a stale-copy dev profile tests old code.
-$devCopy = Join-Path $env:USERPROFILE '.dsh\profiles\dev\node_modules\@doubleelec\dsh-workspace-explorer'
+$devCopy = Join-Path $env:USERPROFILE '.dsh\profiles\dev\node_modules\@doubleelec\dsh-file-pop'
 if (Test-Path $devCopy) {
   $devItem = Get-Item $devCopy -Force
   if ($devItem.LinkType) { Write-Host "dev (3090): symlink -> $(@($devItem.Target) -join ', '); always fresh after build." }
@@ -165,7 +165,11 @@ Write-Host "`n== web profile (3080): local file: install (decoupled copy) ==" -F
 # copy to a backup first, then add + install (forces `added 1`), then verify
 # the new bundle. ANY failure below restores the backup, so 3080 keeps
 # running the previous version instead of ending up with no plugin at all.
-$webCopy = Join-Path $env:USERPROFILE '.dsh\profiles\web\node_modules\@doubleelec\dsh-workspace-explorer'
+$webCopy = Join-Path $env:USERPROFILE '.dsh\profiles\web\node_modules\@doubleelec\dsh-file-pop'
+# Rename migration (0.14.0): the pre-rename package occupied the old-name dir;
+# a stale copy there keeps the old plugin row alive alongside the new one.
+$oldWebCopy = Join-Path $env:USERPROFILE '.dsh\profiles\web\node_modules\@doubleelec\dsh-workspace-explorer'
+if (Test-Path $oldWebCopy) { Write-Host "rename migration: removing pre-rename copy $oldWebCopy"; Move-Item -Force $oldWebCopy "$oldWebCopy.pre-rename.bak" }
 $backup = "$webCopy.bak"
 if (Test-Path $backup) { Remove-Item -Recurse -Force $backup }
 if (Test-Path $webCopy) {

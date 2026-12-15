@@ -1,5 +1,5 @@
 /**
- * dsh-workspace-explorer — Client 半区(原生包 v0.3)
+ * dsh-file-pop — Client 半区(原生包 v0.3)
  *
  * 交互对标 dsh-better-sidebar:面板顶部 Tab 栏(文件 / 设置)切换页面;
  * 设置页逐项开关/下拉实时生效;并注册 DSH 设置壳的 settings.section 页。
@@ -35,7 +35,7 @@ async function api<T = unknown>(method: string, payload: Record<string, unknown>
 }
 
 // ---------- 国际化(跟随 DSH 界面语言) ----------
-const NS = 'dsh-workspace-explorer'
+const NS = 'dsh-file-pop'
 const DICTS: Record<string, Record<string, string>> = {
   zh: {
     'panel.title': '工作区文件', 'ws.current': '当前目录', 'search.ph': '搜索文件(仅已加载目录)…',
@@ -625,8 +625,8 @@ function subscribeSessionCwds(fn: () => void): () => void {
 // 落到本插件,这是有意为之。
 // 正文(FileTabBody)挂载后把文件转交到弹窗「预览」页(requestPreviewOpen)并关掉
 // 右侧栏标签;解析失败/会话根目录未知时保留正文兜底渲染,不依赖宿主 Remote 读文件接口。
-const FILE_TAB_ID = '@doubleelec/dsh-workspace-explorer'
-const REVIEW_TAB_ID = '@doubleelec/dsh-workspace-explorer/changes-review'
+const FILE_TAB_ID = '@doubleelec/dsh-file-pop'
+const REVIEW_TAB_ID = '@doubleelec/dsh-file-pop/changes-review'
 const FILE_TAB_KIND = 'text'
 const REVIEW_TAB_KIND = 'changes-review'
 // 自有 kind(0.13.17 起主路:不再先抢内置 kind)。内置 text/changes-review 的
@@ -1239,7 +1239,7 @@ function ReviewTabBody(props: {
     }
     const addr = sessionFileAddressLocal(activeSessionId, cwd, file.path)
     if (tabActions?.openResource) tabActions.openResource(addr)
-    else console.warn('[dsh-workspace-explorer] review openFile: no tabActions.openResource')
+    else console.warn('[dsh-file-pop] review openFile: no tabActions.openResource')
   }
 
   return (
@@ -2576,7 +2576,7 @@ function DrawerRoot() {
           const p = useRel ? payload.rel : absPath
           b.insert(`@${p}/`)
         } else if (!b) {
-          console.warn('[dsh-workspace-explorer] drop: bridge not set, cannot insert directory reference')
+          console.warn('[dsh-file-pop] drop: bridge not set, cannot insert directory reference')
         }
         return
       }
@@ -2593,7 +2593,7 @@ function DrawerRoot() {
         const p = useRel ? payload.rel : absPath
         b.insert(isDir ? `@${p}/` : `@${p}`)
       } else if (!b) {
-        console.warn('[dsh-workspace-explorer] drop: bridge not set, cannot insert file reference')
+        console.warn('[dsh-file-pop] drop: bridge not set, cannot insert file reference')
       }
     }
     const onDragEnd = (): void => setDragKind(null)
@@ -2724,7 +2724,7 @@ export function apply(ctx: CtxLike): void {
           if (sessionsCwdRoot !== cwd) {
             sessionsCwdRoot = cwd
             if (cwd !== null) {
-              console.info('[dsh-workspace-explorer] auto-discovered workspace root from session:', cwd)
+              console.info('[dsh-file-pop] auto-discovered workspace root from session:', cwd)
             }
             emitRoot()
           }
@@ -2794,7 +2794,7 @@ export function apply(ctx: CtxLike): void {
   ctx.inject(['inputTriggers'], (scope) => {
     const triggers = (scope as unknown as { inputTriggers?: { registerSource(src: InputTriggerSource): () => void } }).inputTriggers
     if (triggers === undefined) return
-    console.info('[dsh-workspace-explorer] registering @ trigger source')
+    console.info('[dsh-file-pop] registering @ trigger source')
     return triggers.registerSource({
           trigger: '@',
           name: 'workspace-files',
@@ -2803,7 +2803,7 @@ export function apply(ctx: CtxLike): void {
           async candidates(_session, req) {
             const root = getEffectiveRoot()
             if (!root) {
-              console.debug('[dsh-workspace-explorer] @ candidates: no workspace root available')
+              console.debug('[dsh-file-pop] @ candidates: no workspace root available')
               return []
             }
             const files = await fetchAllFiles(root)
@@ -2811,7 +2811,7 @@ export function apply(ctx: CtxLike): void {
             const list = q !== ''
               ? files.filter((f) => f.name.toLowerCase().includes(q) || f.rel.toLowerCase().includes(q))
               : files
-            console.debug(`[dsh-workspace-explorer] @ candidates: ${list.length} files from ${root}`)
+            console.debug(`[dsh-file-pop] @ candidates: ${list.length} files from ${root}`)
             return list.slice(0, 50).map((f) => ({
               name: f.name,
               description: f.type === 'directory' ? `${f.rel}/` : f.rel,
@@ -2829,7 +2829,7 @@ export function apply(ctx: CtxLike): void {
             const root = getEffectiveRoot()
             const useRel = cfg.refStyle === 'relative' && root !== null && root === activeCwd
             const p = useRel ? rel : absPath
-            console.debug('[dsh-workspace-explorer] @ onPick:', isDir ? `@${p}/` : `@${p}`)
+            console.debug('[dsh-file-pop] @ onPick:', isDir ? `@${p}/` : `@${p}`)
             return { text: isDir ? `@${p}/` : `@${p}` }
           },
 
@@ -2932,7 +2932,7 @@ export function apply(ctx: CtxLike): void {
         ctx.effect(() => tabs.register(def(kind)))
         return kind
       } catch (err) {
-        console.warn(`[dsh-workspace-explorer] takeover register for ${id} (kind ${kind}) failed, takeover disabled this run:`, String((err as Error)?.message ?? err))
+        console.warn(`[dsh-file-pop] takeover register for ${id} (kind ${kind}) failed, takeover disabled this run:`, String((err as Error)?.message ?? err))
         return null
       }
     }

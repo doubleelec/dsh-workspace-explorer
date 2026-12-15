@@ -1,5 +1,5 @@
 /**
- * dsh-workspace-explorer — Host 半区(原生包)
+ * dsh-file-pop — Host 半区(原生包)
  *
  * 通过 webServer 注册 /dsh-we/api/* 路由(list/peek/tree/config/branch/media),供浏览器客户端调用。
  * - list : 列一个目录层级(懒加载)

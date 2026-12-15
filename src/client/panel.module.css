@@ -1,4 +1,4 @@
-/* dsh-workspace-explorer 面板样式(移植自动态版,与 DSH 设计 token 对齐) */
+/* dsh-file-pop 面板样式(移植自动态版,与 DSH 设计 token 对齐) */
 .dshwe-layer { position: fixed; inset: 0; z-index: 100; pointer-events: none; }
 .dshwe-popup {
   position: fixed; right: 16px;

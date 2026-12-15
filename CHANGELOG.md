@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.14.0] - 2026-12-15
+
+- **改名 File Pop（`@doubleelec/dsh-file-pop`）** — 原名与上游同名插件在市场搜索里撞车、默认排不上；查重后 npm/GitHub 均空缺的 `dsh-file-pop` 上位（deck/lock 系均已被占用）。包名与展示名切换，插件 id 保持 `elec-workspace-explorer` 不变，已装用户原地升级；setup 脚本同步改名并带旧目录迁移清理。README 与市场介绍同步重写为真实优势，截图换成当前界面 / Renamed to File Pop (`@doubleelec/dsh-file-pop`): the old name collided with the upstream plugin in store search. Name was checked free on npm and GitHub (deck/lock variants are taken). Package and display names switch; plugin id stays `elec-workspace-explorer` so existing installs upgrade in place. Store listing and README rewritten around current strengths with fresh screenshots.
+
 ## [0.13.17] - 2026-12-15
 
 - **接管改走自有 kind 直注册** — 不再抢注内置 `text`/`changes-review` kind：桌面宿主把 `text` 注册为 fallback 档（与任何档都不共存），抢注无论先后必有一方抛错、插件跟着挂。改为直接以插件自有 kind（`dshwe-text`/`dshwe-changes-review`）+ extension 档注册，选型照样压过内置，注册失败只降级不拖垮主体 / Takeover now registers plugin-owned kinds directly instead of grabbing the builtin `text`/`changes-review` kinds, whose band varies by host (fallback on desktop, coexisting with nothing — grabbing it threw whichever side registered second). Extension-band ranking still wins selection; residual failures degrade instead of aborting the plugin.
