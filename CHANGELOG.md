@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.17] - 2026-12-15
+
+- **接管改走自有 kind 直注册** — 不再抢注内置 `text`/`changes-review` kind：桌面宿主把 `text` 注册为 fallback 档（与任何档都不共存），抢注无论先后必有一方抛错、插件跟着挂。改为直接以插件自有 kind（`dshwe-text`/`dshwe-changes-review`）+ extension 档注册，选型照样压过内置，注册失败只降级不拖垮主体 / Takeover now registers plugin-owned kinds directly instead of grabbing the builtin `text`/`changes-review` kinds, whose band varies by host (fallback on desktop, coexisting with nothing — grabbing it threw whichever side registered second). Extension-band ranking still wins selection; residual failures degrade instead of aborting the plugin.
+
 ## [0.13.16] - 2026-12-15
 
 - **修复桌面版接管注册抛错拖死插件** — 桌面宿主把 `text` 注册为 fallback 档时与任何档都不共存，插件抢注原 kind 直接抛错、整个 apply 中断（设置页和气泡一起消失）。改为注册容错：先试原 kind，撞墙退自有 kind（`dshwe-text`/`dshwe-changes-review`，pattern/canOpen 不变）继续接管；再失败只降级为无接管，插件主体不受牵连 / Desktop takeover registration no longer kills the plugin: where the desktop host holds `text` as a fallback (coexists with nothing), registration now falls back to plugin-owned kinds and any residual failure degrades to no-takeover instead of aborting the whole apply — settings page and header pill stay alive.

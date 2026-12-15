@@ -629,13 +629,14 @@ const FILE_TAB_ID = '@doubleelec/dsh-workspace-explorer'
 const REVIEW_TAB_ID = '@doubleelec/dsh-workspace-explorer/changes-review'
 const FILE_TAB_KIND = 'text'
 const REVIEW_TAB_KIND = 'changes-review'
-// 兜底自有 kind(0.13.16):桌面宿主把 text 注册成 fallback 档时 coexists 必拒,
-// 插件抢注原 kind 直接抛错、整个插件挂掉(设置页都打不开)。注册撞墙时退自有
-// kind 继续接管(pattern/canOpen 不变,身份换成自己的);web 宿主路径不变。
+// 自有 kind(0.13.17 起主路:不再先抢内置 kind)。内置 text/changes-review 的
+// 档位在不同宿主上不同(桌面版 text 是 fallback、与谁都不共存,谁先注册谁
+// 占坑、后注册者必抛——两种顺序我们都撞过)。直注册自有 kind:extension 档
+// + 同 pattern,选型排名压过内置,接管行为不变;正文/Observer 按此 kind 认领。
 const FILE_FALLBACK_KIND = 'dshwe-text'
 const REVIEW_FALLBACK_KIND = 'dshwe-changes-review'
-let effectiveFileKind = FILE_TAB_KIND
-let effectiveReviewKind = REVIEW_TAB_KIND
+let effectiveFileKind = FILE_FALLBACK_KIND
+let effectiveReviewKind = REVIEW_FALLBACK_KIND
 /** Observer/正文等比较点统一走这里:拿实际注册成功的 kind。 */
 function isOwnTabKind(kind: string | undefined): boolean {
   return kind !== undefined && (kind === effectiveFileKind || kind === effectiveReviewKind)
@@ -2920,27 +2921,22 @@ export function apply(ctx: CtxLike): void {
   // 注册形态对齐宿主内置包:definition 与正文都由 ctx.effect 持有 disposer。
   const tabs = ctx.get('sidebarRightTabs') as SidebarRightTabsLike | undefined
   if (tabs !== undefined) {
-    // 注册容错(0.13.16):桌面宿主把 text 注册成 fallback 时,extension 抢注原
-    // kind 必抛(coexists 对 fallback 恒 false)——此前未捕获的抛错直接挂掉整个
-    // 插件 apply,连设置页/气泡一起没了。现在:先试原 kind,撞墙退自有 kind
-    // (pattern/canOpen 不变,仅身份换成插件自己的)继续接管;兜底再失败只记
-    // 日志降级为无接管(内置预览照常),主体功能不受牵连。
-    const registerWithFallback = (id: string, kind: string, fallbackKind: string, def: (k: string) => Parameters<SidebarRightTabsLike['register']>[0]): string | null => {
+    // 注册容错(0.13.17):直注册自有 kind,不再先抢内置 kind 碰运气——内置
+    // text 在桌面/新版宿主是 fallback 档(fallback 与任何档都不共存),抢注
+    // 原 kind 无论先后都会有一方抛错(我们抛、或内置抛),整插件跟着挂。
+    // 自有 kind 以 extension 档 + 同款 pattern 注册,选型排名压过内置
+    // fallback/builtin(canOpen 否决关闭时交回内置);注册再失败只记日志
+    // 降级为无接管,绝不拖垮设置页/气泡等主体功能。
+    const registerOwn = (id: string, kind: string, def: (k: string) => Parameters<SidebarRightTabsLike['register']>[0]): string | null => {
       try {
         ctx.effect(() => tabs.register(def(kind)))
         return kind
       } catch (err) {
-        console.warn(`[dsh-workspace-explorer] takeover register for kind ${kind} rejected, retrying own kind ${fallbackKind}:`, String((err as Error)?.message ?? err))
-        try {
-          ctx.effect(() => tabs.register(def(fallbackKind)))
-          return fallbackKind
-        } catch (err2) {
-          console.warn(`[dsh-workspace-explorer] takeover register for ${id} failed entirely, takeover disabled this run:`, String((err2 as Error)?.message ?? err2))
-          return null
-        }
+        console.warn(`[dsh-workspace-explorer] takeover register for ${id} (kind ${kind}) failed, takeover disabled this run:`, String((err as Error)?.message ?? err))
+        return null
       }
     }
-    const fileKind = registerWithFallback(FILE_TAB_ID, FILE_TAB_KIND, FILE_FALLBACK_KIND, (k) => ({
+    const fileKind = registerOwn(FILE_TAB_ID, FILE_FALLBACK_KIND, (k) => ({
       id: FILE_TAB_ID,
       kind: k,
       multiple: true,
@@ -2959,8 +2955,8 @@ export function apply(ctx: CtxLike): void {
     )))
     // 已修改文件点开的是 changes-review 地址(非 file 地址):用独立 id 接管,
     // 正文直接挂 ReviewTabBody,不再靠同 id 双 kind 的隐式分发。
-    // extension 档压过内置 builtin 的 changes-review;撞墙同上退自有 kind。
-    const reviewKind = registerWithFallback(REVIEW_TAB_ID, REVIEW_TAB_KIND, REVIEW_FALLBACK_KIND, (k) => ({
+    // extension 档压过内置的 changes-review;自有 kind 直注册同上。
+    const reviewKind = registerOwn(REVIEW_TAB_ID, REVIEW_FALLBACK_KIND, (k) => ({
       id: REVIEW_TAB_ID,
       kind: k,
       multiple: true,
