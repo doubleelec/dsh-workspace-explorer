@@ -82,6 +82,14 @@ profile; dev must use `dsh --profile dev --port 3090`.
 
 ## Publishing to npm
 
+**Default dist-tag is `alpha`, not `latest`.** A release goes out with
+`npm publish --tag alpha` first and is promoted to `latest` only after it
+has been verified on the dev profile (3090) and on a real install — promote
+with `npm dist-tag add @doubleelec/dsh-file-pop@<version> latest`
+(explicit user instruction required). Publishing straight to `latest`
+exposed every user to the 0.14.0 reload bug (`duplicate exact route
+/dsh-we/api/config`, fixed in 0.14.1) before anyone could catch it.
+
 Daily installs use a local mirror, but **publishing must go to the official
 registry** (mirrors are read-only). Never write the official registry as the
 default `registry` into `.npmrc` — instead route this scope explicitly: with
@@ -131,8 +139,11 @@ npm whoami --registry=https://registry.npmjs.org/
 npm run build
 npm run typecheck
 
-# 3) publish — stable releases go straight to `latest`, no --tag
-npm publish --registry=https://registry.npmjs.org/
+# 3) publish to `alpha` first (default), promote to `latest` after
+#    verification + explicit user instruction
+npm publish --tag alpha --registry=https://registry.npmjs.org/
+#    ... verify on 3090 / a real install, then promote:
+# npm dist-tag add @doubleelec/dsh-file-pop@<version> latest --registry=https://registry.npmjs.org/
 
 # 4) verify propagation, then tag the source
 #    (versions list first, then dist-tags.latest; allow several minutes)
