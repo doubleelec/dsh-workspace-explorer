@@ -90,6 +90,19 @@ describe('browse state (0.13.14)', () => {
   })
 })
 
+describe('takeover kind fallback (0.13.16)', () => {
+  it('understands the host coexists rule: fallback holds block any band', async () => {
+    const { coexistsForTest } = await import('../src/client/previewState')
+    // web host: builtin holds text, extension may shadow it
+    expect(coexistsForTest('builtin', false, 'extension')).toBe(true)
+    // desktop host: fallback holds text, nothing may join
+    expect(coexistsForTest('fallback', false, 'extension')).toBe(false)
+    expect(coexistsForTest('fallback', false, 'builtin')).toBe(false)
+    // same-band second registration also blocked
+    expect(coexistsForTest('extension', false, 'extension')).toBe(false)
+  })
+})
+
 describe('preview open requests (takeover handoff)', () => {
   it('retains the latest request for a late-mounted Panel and notifies subscribers', () => {
     __resetPreviewStateForTest()

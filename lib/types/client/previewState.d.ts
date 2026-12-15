@@ -40,6 +40,15 @@ export declare function getSavedHtmlView(): HtmlView;
 export declare function saveHtmlView(v: HtmlView): void;
 /** 同会话 + 同 root 才恢复预览(会话桶已隔离后主要防根目录变化让旧 rel 失效)。 */
 export declare function shouldRestorePreview(saved: SavedPreviewRef | null, root: string | null): saved is SavedPreviewRef;
+/**
+ * 宿主 tab 注册表的共存规则镜像(纯函数,供接管注册选择与单测)。
+ * 与 @deepseek-ai/dsh-client-ui-sidebar-right 的 coexists 逐字同款:
+ * extension 与 builtin 可成对占同一 kind(extension 在位、builtin 恢复),
+ * fallback 与任何档都不共存,同档第二份也不行。
+ * 桌面宿主把 text 注册为 fallback 时,插件以 extension 抢注原 kind 必抛——
+ * 注册侧据此改走自有 kind 兜底(见 client/index.tsx 的 registerWithFallback)。
+ */
+export declare function coexistsForTest(heldBand: 'extension' | 'builtin' | 'fallback', heldShadowed: boolean, band: 'extension' | 'builtin' | 'fallback'): boolean;
 export interface PreviewOpenRequest {
     root: string;
     rel: string;

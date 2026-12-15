@@ -104,6 +104,18 @@ export function shouldRestorePreview(saved: SavedPreviewRef | null, root: string
   return saved !== null && root !== null && saved.root === root
 }
 
+/**
+ * 宿主 tab 注册表的共存规则镜像(纯函数,供接管注册选择与单测)。
+ * 与 @deepseek-ai/dsh-client-ui-sidebar-right 的 coexists 逐字同款:
+ * extension 与 builtin 可成对占同一 kind(extension 在位、builtin 恢复),
+ * fallback 与任何档都不共存,同档第二份也不行。
+ * 桌面宿主把 text 注册为 fallback 时,插件以 extension 抢注原 kind 必抛——
+ * 注册侧据此改走自有 kind 兜底(见 client/index.tsx 的 registerWithFallback)。
+ */
+export function coexistsForTest(heldBand: 'extension' | 'builtin' | 'fallback', heldShadowed: boolean, band: 'extension' | 'builtin' | 'fallback'): boolean {
+  return band !== 'fallback' && heldBand !== 'fallback' && heldBand !== band && !heldShadowed
+}
+
 // ---------- 右栏接管转交:会话里点文件 → 本弹窗预览页 ----------
 // 右栏正文(FileTabBody)选型命中后把目标发到这里;Panel 订阅后转换成
 // openPreview(entry) 打开弹窗预览页。模块级最新值留存:请求到达时 Panel

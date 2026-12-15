@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.16] - 2026-12-15
+
+- **修复桌面版接管注册抛错拖死插件** — 桌面宿主把 `text` 注册为 fallback 档时与任何档都不共存，插件抢注原 kind 直接抛错、整个 apply 中断（设置页和气泡一起消失）。改为注册容错：先试原 kind，撞墙退自有 kind（`dshwe-text`/`dshwe-changes-review`，pattern/canOpen 不变）继续接管；再失败只降级为无接管，插件主体不受牵连 / Desktop takeover registration no longer kills the plugin: where the desktop host holds `text` as a fallback (coexists with nothing), registration now falls back to plugin-owned kinds and any residual failure degrades to no-takeover instead of aborting the whole apply — settings page and header pill stay alive.
+
 ## [0.13.15] - 2026-12-14
 
 - **修复文档滚动恢复写错容器** — 0.13.14 把恢复滚动写到了外层预览页签（`overflow:hidden`，不可滚），内层 md/pre 才是真正的滚动容器；改为对内层容器定位，手动打开新文件时清零待恢复值避免串扰 / Preview scroll restore targeted the non-scrollable outer tab (`overflow:hidden`) instead of the inner md/pre scroll hosts; it now scrolls the inner container, and manually opening a file clears any pending restore so positions never leak across files.

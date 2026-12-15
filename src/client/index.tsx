@@ -629,6 +629,17 @@ const FILE_TAB_ID = '@doubleelec/dsh-workspace-explorer'
 const REVIEW_TAB_ID = '@doubleelec/dsh-workspace-explorer/changes-review'
 const FILE_TAB_KIND = 'text'
 const REVIEW_TAB_KIND = 'changes-review'
+// 兜底自有 kind(0.13.16):桌面宿主把 text 注册成 fallback 档时 coexists 必拒,
+// 插件抢注原 kind 直接抛错、整个插件挂掉(设置页都打不开)。注册撞墙时退自有
+// kind 继续接管(pattern/canOpen 不变,身份换成自己的);web 宿主路径不变。
+const FILE_FALLBACK_KIND = 'dshwe-text'
+const REVIEW_FALLBACK_KIND = 'dshwe-changes-review'
+let effectiveFileKind = FILE_TAB_KIND
+let effectiveReviewKind = REVIEW_TAB_KIND
+/** Observer/正文等比较点统一走这里:拿实际注册成功的 kind。 */
+function isOwnTabKind(kind: string | undefined): boolean {
+  return kind !== undefined && (kind === effectiveFileKind || kind === effectiveReviewKind)
+}
 const WHOLE_MAX = 512 * 1024
 const PAGE_SIZE = 200
 
@@ -2878,7 +2889,7 @@ export function apply(ctx: CtxLike): void {
       if (!cfg.takeover) return
       try {
         const activeKind = sidebarRightSvc?.active?.()?.kind
-        if (activeKind === FILE_TAB_KIND || activeKind === REVIEW_TAB_KIND) hideSidebarColumn()
+        if (isOwnTabKind(activeKind)) hideSidebarColumn()
       } catch { /* 无屏幕会话时忽略 */ }
     })
     observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['data-rightbar-open', 'data-sidebar-right-open', 'data-rightbar-collapsed'] })
@@ -2909,9 +2920,29 @@ export function apply(ctx: CtxLike): void {
   // 注册形态对齐宿主内置包:definition 与正文都由 ctx.effect 持有 disposer。
   const tabs = ctx.get('sidebarRightTabs') as SidebarRightTabsLike | undefined
   if (tabs !== undefined) {
-    ctx.effect(() => tabs.register({
+    // 注册容错(0.13.16):桌面宿主把 text 注册成 fallback 时,extension 抢注原
+    // kind 必抛(coexists 对 fallback 恒 false)——此前未捕获的抛错直接挂掉整个
+    // 插件 apply,连设置页/气泡一起没了。现在:先试原 kind,撞墙退自有 kind
+    // (pattern/canOpen 不变,仅身份换成插件自己的)继续接管;兜底再失败只记
+    // 日志降级为无接管(内置预览照常),主体功能不受牵连。
+    const registerWithFallback = (id: string, kind: string, fallbackKind: string, def: (k: string) => Parameters<SidebarRightTabsLike['register']>[0]): string | null => {
+      try {
+        ctx.effect(() => tabs.register(def(kind)))
+        return kind
+      } catch (err) {
+        console.warn(`[dsh-workspace-explorer] takeover register for kind ${kind} rejected, retrying own kind ${fallbackKind}:`, String((err as Error)?.message ?? err))
+        try {
+          ctx.effect(() => tabs.register(def(fallbackKind)))
+          return fallbackKind
+        } catch (err2) {
+          console.warn(`[dsh-workspace-explorer] takeover register for ${id} failed entirely, takeover disabled this run:`, String((err2 as Error)?.message ?? err2))
+          return null
+        }
+      }
+    }
+    const fileKind = registerWithFallback(FILE_TAB_ID, FILE_TAB_KIND, FILE_FALLBACK_KIND, (k) => ({
       id: FILE_TAB_ID,
-      kind: FILE_TAB_KIND,
+      kind: k,
       multiple: true,
       // 与内置 text 同款 pattern(字符类重复含点段,picomatch globstar 会漏);
       // 档位 extension 压过内置 fallback,pattern 长度相同时仍以档位胜出。
@@ -2920,6 +2951,7 @@ export function apply(ctx: CtxLike): void {
       canOpen: (address) => cfg.takeover && (parseSessionFileAddress(address) !== undefined || parseChangesReviewAddress(address) !== undefined),
       title: (address) => basenameOfAddress(address),
     }))
+    if (fileKind !== null) effectiveFileKind = fileKind
     ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
       // keyed 槽位按 key 分发(与内置 text 同形状);id 同步给作兼容双写。
       { name: 'sidebar.right.pane.tab', key: FILE_TAB_ID, id: FILE_TAB_ID },
@@ -2927,10 +2959,10 @@ export function apply(ctx: CtxLike): void {
     )))
     // 已修改文件点开的是 changes-review 地址(非 file 地址):用独立 id 接管,
     // 正文直接挂 ReviewTabBody,不再靠同 id 双 kind 的隐式分发。
-    // extension 档压过内置 builtin 的 changes-review。
-    ctx.effect(() => tabs.register({
+    // extension 档压过内置 builtin 的 changes-review;撞墙同上退自有 kind。
+    const reviewKind = registerWithFallback(REVIEW_TAB_ID, REVIEW_TAB_KIND, REVIEW_FALLBACK_KIND, (k) => ({
       id: REVIEW_TAB_ID,
-      kind: REVIEW_TAB_KIND,
+      kind: k,
       multiple: true,
       patterns: ['dsh-resource://changes-review/**'],
       priority: 'extension',
@@ -2940,6 +2972,7 @@ export function apply(ctx: CtxLike): void {
         return c === undefined ? address : tr('review.title', { turn: c.turn })
       },
     }))
+    if (reviewKind !== null) effectiveReviewKind = reviewKind
     ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
       { name: 'sidebar.right.pane.tab', key: REVIEW_TAB_ID, id: REVIEW_TAB_ID },
       (props: never) => {
