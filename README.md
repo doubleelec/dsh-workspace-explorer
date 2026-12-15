@@ -4,12 +4,12 @@
 > [Jiyr0119/dsh-workspace-explorer](https://github.com/Jiyr0119/dsh-workspace-explorer) v0.7.1 (MIT).
 > npm package: `@doubleelec/dsh-file-pop` (renamed from `@doubleelec/dsh-workspace-explorer` at 0.14.0; plugin id unchanged, existing installs upgrade in place).
 
-[![License](https://img.shields.io/github/license/doubleelec/dsh-workspace-explorer)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/doubleelec/dsh-workspace-explorer)](https://github.com/doubleelec/dsh-workspace-explorer/stargazers)
-[![Last commit](https://img.shields.io/github/last-commit/doubleelec/dsh-workspace-explorer)](https://github.com/doubleelec/dsh-workspace-explorer)
+[![License](https://img.shields.io/github/license/doubleelec/dsh-file-pop)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/doubleelec/dsh-file-pop)](https://github.com/doubleelec/dsh-file-pop/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/doubleelec/dsh-file-pop)](https://github.com/doubleelec/dsh-file-pop)
 
 <p align="center">
-  ⭐ If you find this useful, give it a Star — it makes the maintainer's day &nbsp;·&nbsp; <a href="https://github.com/doubleelec/dsh-workspace-explorer">★ Give a Star</a>
+  ⭐ If you find this useful, give it a Star — it makes the maintainer's day &nbsp;·&nbsp; <a href="https://github.com/doubleelec/dsh-file-pop">★ Give a Star</a>
 </p>
 
 > **Click a file in the conversation, it pops open right here.** File Pop is a workspace file panel for the DeepSeek Harness Web UI: a “Workspace Files” capsule in the session header opens a floating panel with the current workspace tree — and files you click *anywhere in the session* (including “edited files” cards) land directly in this panel's Preview tab, instead of bouncing you into the right sidebar and back.

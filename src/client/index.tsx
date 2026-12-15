@@ -1646,7 +1646,7 @@ function SettingsView() {
             <div className={C('dshwe-star-label')}>{tr('star.ask')}</div>
           </div>
           <a className={C('dshwe-star-link')}
-            href="https://github.com/doubleelec/dsh-workspace-explorer"
+            href="https://github.com/doubleelec/dsh-file-pop"
             target="_blank" rel="noreferrer">
             {tr('star.cta')}
           </a>

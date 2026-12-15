@@ -22,9 +22,9 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/doubleelec/dsh-workspace-explorer.git"
+    "url": "git+https://github.com/doubleelec/dsh-file-pop.git"
   },
-  "homepage": "https://github.com/doubleelec/dsh-workspace-explorer",
+  "homepage": "https://github.com/doubleelec/dsh-file-pop",
   "keywords": [
     "deepseek-harness",
     "cordis",

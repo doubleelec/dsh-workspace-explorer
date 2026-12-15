@@ -1,4 +1,4 @@
-# dsh-workspace-explorer
+# dsh-file-pop
 
 ## Commit messages
 
@@ -8,7 +8,7 @@ Examples: `fix(tree): preserve expanded folders` or `docs: clarify install steps
 
 ## Git remotes
 
-Two remotes: `origin` (git@github.com:doubleelec/dsh-workspace-explorer.git, public) and `wechat` (git@git.weixin.qq.com:doubleelec/dsh-workspace-explorer.git, cold backup). Push to both remotes every time: `origin` first, then `git push wechat main`.
+Two remotes: `origin` (git@github.com:doubleelec/dsh-file-pop.git, public) and `wechat` (git@git.weixin.qq.com:doubleelec/dsh-file-pop.git, cold backup). Push to both remotes every time: `origin` first, then `git push wechat main`.
 
 ## Applying to the live DSH (3080)
 

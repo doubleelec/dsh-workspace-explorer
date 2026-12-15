@@ -1,4 +1,4 @@
-# Root architecture registry for dsh-workspace-explorer.
+# Root architecture registry for dsh-file-pop.
 # The compatibility host remains a distinct module from the active native plugin.
 submodules = ["src", "assets", "demo", ".github", "compat"]
 

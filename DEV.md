@@ -1,4 +1,4 @@
-# DEV — dsh-workspace-explorer maintainer guide
+# DEV — dsh-file-pop maintainer guide
 
 For users: see [README.md](./README.md) (install from npm, usage, features).
 This file is for maintainers: dev loop, local prod install, publishing, internals.

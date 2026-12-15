@@ -1,4 +1,4 @@
-# Architecture — dsh-workspace-explorer
+# Architecture — dsh-file-pop
 
 ## 1. Identification and scope
 

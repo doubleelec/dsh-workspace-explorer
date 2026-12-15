@@ -1,4 +1,4 @@
-# Action Plan — dsh-workspace-explorer
+# Action Plan — dsh-file-pop
 
 > Resume point: Wave 3 - in flight: none - blocked: none
 
