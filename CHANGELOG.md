@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.15.2] - 2026-12-16
+
+- **按桌面宿主契约让位系统标题栏** — 桌面根元素带 `data-windows-titlebar` 与 `--dsh-windows-titlebar-height`（与 dockkit 浮窗同款契约）。普通弹窗与全屏的顶部现在都以该标题栏高度为下限（全屏此前写死 `top=0` 必然压住系统按钮），测不到才回落 header 顶 / 0；Web 无此属性行为不变 / Follows the desktop titlebar contract (`data-windows-titlebar` + `--dsh-windows-titlebar-height`, same as dockkit floats): both ordinary and fullscreen tops now yield to the titlebar height instead of covering the system window buttons; unreadable properties fall back as before.
+
 ## [0.15.1] - 2026-12-16
 
 - **小窗顶部统一公式（Web 与桌面同享）** — 固定视口顶锚点在桌面宿主上压住了系统窗口按钮（最小化 / 最大化 / 关闭同行）。改为顶部取会话 header 顶边 `max(8, header.top)`：Web 上 header 本就在顶附近行为不变，桌面上自动让到系统标题栏下沿，不再特判宿主 / Unified popup top for web and desktop: instead of a fixed viewport-top anchor (which collided with the desktop system window buttons), the top is now `max(8, header.top)` — unchanged on web, automatically below the system titlebar on desktop, with no host detection.
