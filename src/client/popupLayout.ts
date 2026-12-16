@@ -16,9 +16,9 @@ export const POPUP_MIN_W = 280
 /** 手动宽度 localStorage key。 */
 export const POPUP_MANUAL_W_KEY = 'dshwe.popupW.v1'
 /** 默认顶部距会话 header 顶部的外扩(盖住胶囊按钮)。 */
-export const POPUP_TOP_OVERLAP = 44
-/** 默认底部盖住输入框顶部的深度(深度比例,见 autoPopupBottom)。 */
-export const POPUP_BOTTOM_OVERLAP_RATIO = 0.34
+export const POPUP_TOP_OVERLAP = 96
+/** 默认底部盖住输入框顶部的深度(固定像素:不超过半行文字,见 autoPopupBottom)。 */
+export const POPUP_BOTTOM_OVERLAP_PX = 12
 /** 默认宽度 = 会话列宽比例(略过半)。 */
 export const POPUP_DEFAULT_WIDTH_RATIO = 0.55
 
@@ -44,13 +44,11 @@ export function autoPopupTop(headerTop: number | null): number {
 }
 
 /**
- * 默认底部上限:输入框顶部 + 盖深(composer 高 * ratio,至少 18px)。无输入框时退 vh − 48。
+ * 默认底部上限:输入框顶部 + 固定盖深(12px,不超过半行文字)。无输入框时退 vh − 48。
  */
-export function autoPopupBottom(composerTop: number | null, composerHeight: number | null, vh: number): number {
+export function autoPopupBottom(composerTop: number | null, _composerHeight: number | null, vh: number): number {
   if (composerTop === null || !Number.isFinite(composerTop)) return vh - 48
-  const h = composerHeight !== null && Number.isFinite(composerHeight) && composerHeight > 0 ? composerHeight : 0
-  const depth = Math.max(18, Math.round(h * POPUP_BOTTOM_OVERLAP_RATIO))
-  return Math.round(composerTop) + depth
+  return Math.round(composerTop) + POPUP_BOTTOM_OVERLAP_PX
 }
 
 /**
