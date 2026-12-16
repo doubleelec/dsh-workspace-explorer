@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.15.3] - 2026-12-16
+
+- **md 内嵌图自动加载 + 裸 SVG + Mermaid 视口渲染** — 相对路径图片与裸 `<svg>` 块、Mermaid 图表挂载/滚入视口即自动渲染，裸 SVG 清洗后注入（剥 script/foreignObject、on*、javascript:）；失败仍留重试。移除“隐藏图片”按钮 / Auto-load embedded images, render bare inline SVG blocks (sanitized), and auto-render Mermaid on viewport entry; drop the Hide-image button.
+
 ## [0.15.2] - 2026-12-16
 
 - **按桌面宿主契约让位系统标题栏** — 桌面根元素带 `data-windows-titlebar` 与 `--dsh-windows-titlebar-height`（与 dockkit 浮窗同款契约）。普通弹窗与全屏的顶部现在都以该标题栏高度为下限（全屏此前写死 `top=0` 必然压住系统按钮），测不到才回落 header 顶 / 0；Web 无此属性行为不变 / Follows the desktop titlebar contract (`data-windows-titlebar` + `--dsh-windows-titlebar-height`, same as dockkit floats): both ordinary and fullscreen tops now yield to the titlebar height instead of covering the system window buttons; unreadable properties fall back as before.
