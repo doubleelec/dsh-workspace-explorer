@@ -387,11 +387,10 @@ function iconFor(entry: WsEntry, open: boolean): React.ReactNode {
 // 上下文:md 文件的工作区根 + 工作区相对路径(内嵌图相对路径以 md 所在目录为基解析)
 interface MdRenderCtx { root: string; mdRel: string }
 
-/** md 内嵌图片块:与 Mermaid 块同款——带边框占位条,点「渲染图片」才真正发请求加载,
- *  失败保留在框内可重试。「隐藏图片」收回占位条(不销毁框)。src 仅在点击后挂上 <img>,
- *  外链原样、相对路径经 media 路由;解析不出(越界/不支持类型/file: 等)回退纯文本 alt。 */
+/** md 内嵌图片块:挂载即自动加载(本地 media 路由/外链直连,失败保留在框内可重试),
+ *  点图放大;「隐藏图片」收回图片只留边框条。解析不出(越界/不支持类型/file: 等)回退纯文本 alt。 */
 function MdImageBlock(props: { alt: string; rawSrc: string; ctx: MdRenderCtx }) {
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState(true)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [zoomed, setZoomed] = useState(false)
