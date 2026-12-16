@@ -2964,29 +2964,32 @@ export function apply(ctx: CtxLike): void {
         })
   })
 
-  slots.inject('conversation.session.header.utilities', () => slots.register(
+  // 槽位注册一律经 ctx.effect 持有 disposer(与下方右栏 tab 同款):
+  // 裸 slots.inject 的返回值被丢弃,Cordis 会话重组时根注册被摘除且不会重挂,
+  // 新会话头部就看不到胶囊(老会话残留还在)——四处头部/浮层/dock/设置全改此形态。
+  ctx.effect(() => slots.inject('conversation.session.header.utilities', () => slots.register(
     { name: 'conversation.session.header.utilities', id: 'workspace-explorer-drawer', order: 20, label: () => tr('drawer.tip') },
     () => <HeaderAction />,
-  ))
+  )))
   // 占位注册:顶掉旧版原生包在侧边栏底部的「文件」按钮(用户要求仅保留会话头部入口)
-  slots.inject('sidebar.footer.action', () => slots.register(
+  ctx.effect(() => slots.inject('sidebar.footer.action', () => slots.register(
     { name: 'sidebar.footer.action', id: 'workspace-explorer' },
     () => null,
-  ))
-  slots.inject('shell.overlay', () => slots.register(
+  )))
+  ctx.effect(() => slots.inject('shell.overlay', () => slots.register(
     { name: 'shell.overlay', id: 'workspace-explorer-panel' },
     // DSH 0.2 起 slot 传空 props;root 改经 cordis sessions 服务订阅,不再经 props 注入
     () => <DrawerRoot />,
-  ))
-  slots.inject('conversation.input.dock', () => slots.register(
+  )))
+  ctx.effect(() => slots.inject('conversation.input.dock', () => slots.register(
     { name: 'conversation.input.dock', id: 'workspace-explorer-bridge' },
     // 同上:DockBridge 自带无 props 防护 + apply 内 conversation.input fallback
     () => <DockBridge />,
-  ))
-  slots.inject('settings.section', () => slots.register(
+  )))
+  ctx.effect(() => slots.inject('settings.section', () => slots.register(
     { name: 'settings.section', id: 'workspace-explorer', order: 30, label: () => tr('settings.nav') },
     () => <div className={C('dshwe-setpage')}><SettingsView /></div>,
-  ))
+  )))
 
   // 接管开启时抑制宿主「已编辑文件」卡片的悬停对比(HoverCard):
   // 捕获阶段拦锚点上的进入事件防它打开 + 全局式样兜底隐藏其内容根节点。
