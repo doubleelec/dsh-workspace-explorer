@@ -2190,7 +2190,7 @@ function Panel(props: {
       <div key={entry.rel} role="button" tabIndex={0}
         className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '')}
         style={{ paddingLeft: 10 + depth * 16 }}
-        title={entry.path + (isDir ? '' : ` · ${tr('row.tip')}`)}
+        title={isDir ? undefined : tr('row.tip')}
         draggable
         onDragStart={(ev) => onDragStart(ev, entry)}
         onClick={(ev) => onRowClick(ev, entry)}
@@ -2257,7 +2257,9 @@ function Panel(props: {
     body = <>{renderTree('', 0)}</>
   }
 
-  const rootLabel = root ? basename(root) : ''
+  // 小窗头部是全路径的唯一常驻显示处:预览打开时显示文件全路径,否则显示根目录;
+  // 窗内各处(预览头、文件树行)不再常驻路径,避免同一路径两处出现造成混淆。
+  const headPath = preview?.entry.path ?? root ?? ''
 
   let pv: React.ReactNode = null
   if (preview) {
@@ -2306,7 +2308,7 @@ function Panel(props: {
     pv = (
       <div ref={previewContainerRef} className={C('dshwe-preview-tab')}>
         <div className={C('dshwe-preview-head')}>
-          <div className={C('dshwe-preview-name')} title={preview.entry.path}>{preview.entry.path || preview.entry.rel || preview.entry.name}</div>
+          <div className={C('dshwe-preview-name')} title={preview.entry.name}>{preview.entry.name}</div>
           <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
           {isEdit ? (
             <>
@@ -2396,7 +2398,7 @@ function Panel(props: {
         <span className={C('dshwe-head-ico')}>
           <svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d={FOLDER_D} fill="currentColor" /></svg>
         </span>
-        <div className={C('dshwe-title')} title={root ?? tr('panel.title')}>{rootLabel !== '' ? rootLabel : tr('panel.title')}</div>
+        <div className={C('dshwe-title')} title={headPath || tr('panel.title')}>{headPath !== '' ? headPath : tr('panel.title')}</div>
         <button type="button" className={C('dshwe-icobtn')} onClick={refresh} title={tr('refresh')} aria-label={tr('refresh')}>
           <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89M13.5 1.5v3h-3" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" /></svg>
         </button>
