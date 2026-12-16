@@ -29,12 +29,18 @@ export declare const POPUP_DEFAULT_WIDTH_RATIO = 0.55;
  */
 export declare function autoPopupHeight(top: number, bottomLimit: number, vh: number, minH?: number): number;
 /**
- * 默认顶部:上界 = max(POPUP_TOP_MARGIN, header 顶部)。Web 宿主 header
- * 本就在视口顶附近,效果即固定 8px 盖住胶囊;桌面宿主有系统标题栏
- * (最大化/最小化/关闭按钮与 header 同行),header.top 即标题栏下沿,
- * 以它为顶自动让位、不再压住系统按钮(桌面 0.3.0-rc.2 实测)。
+ * 默认顶部:上界 = max(POPUP_TOP_MARGIN, 测得的顶界)。顶界优先取窗口
+ * 控制按钮底边(桌面系统按钮行),测不到退会话 header 顶部;两者皆无退 8px。
+ * Web 宿主无系统按钮行,header 本就在视口顶附近,效果即固定 8px 盖住胶囊;
+ * 桌面无边框窗里 header.top 测不到标题栏高度(内容顶到 y=0),只能实测
+ * 系统按钮底边让位——不判断宿主类型,一套公式两边通用。
  */
-export declare function autoPopupTop(headerTop?: number | null): number;
+export declare function autoPopupTop(headerTop?: number | null, windowControlsBottom?: number | null): number;
+/**
+ * 窗口控制按钮底边(桌面系统按钮行/拖拽区)的实测下限选取(纯函数):
+ * 取底边最大的一组(最靠下的那行才是系统按钮行)。无候选返回 null。
+ */
+export declare function windowControlsFloor(bottoms: number[]): number | null;
 /**
  * 默认底部上限:输入框顶部 + 固定盖深(12px,不超过半行文字)。无输入框时退 vh − 48。
  */

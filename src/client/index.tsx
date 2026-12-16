@@ -15,7 +15,7 @@ import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
 import { cloneZoomSvg, isMermaidLang, loadMermaid } from './mermaid'
-import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from './popupLayout'
+import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth, windowControlsFloor } from './popupLayout'
 import pkg from '../../package.json'
 import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
@@ -1325,7 +1325,15 @@ const measurePopup = (): { top: number; height: number } => {
   const vh = viewportHeight()
   const header = queryHeader()
   const hr = rectOf(header)
-  const top = autoPopupTop(isVisibleRect(hr) ? hr.top : null)
+  // 窗口控制按钮底边(桌面系统标题栏):无边框窗里 header.top 测不到标题栏高度,
+  // 实测右上窗口按钮组(最小化/最大化/关闭一类)的底边作顶界,测不到退 header 顶。
+  const wcBottom = windowControlsFloor(Array.from(document.querySelectorAll('button')).flatMap((b) => {
+    const label = `${b.getAttribute('aria-label') ?? ''} ${b.title ?? ''}`.toLowerCase()
+    if (!/(minimi|maximi|close window|关闭|最小化|最大化|还原)/.test(label)) return []
+    const r = rectOf(b)
+    return isVisibleRect(r) ? [r.bottom] : []
+  }))
+  const top = autoPopupTop(isVisibleRect(hr) ? hr.top : null, wcBottom)
   const composer = queryComposer()
   const cr = rectOf(composer)
   const bottomLimit = autoPopupBottom(isVisibleRect(cr) ? cr.top : null, vh)

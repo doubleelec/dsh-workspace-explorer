@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from '../src/client/popupLayout'
+import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth, windowControlsFloor } from '../src/client/popupLayout'
 
 describe('autoPopupHeight', () => {
   it('uses the measured space when it fits', () => {
@@ -79,9 +79,17 @@ describe('default geometry (cover pill / overlap composer / 55% width)', () => {
     expect(autoPopupTop()).toBe(8)
     expect(autoPopupTop(null)).toBe(8)
     expect(autoPopupTop(0)).toBe(8)
-    // 桌面标题栏高时让位到标题栏下沿(header 顶部),不压系统按钮
-    expect(autoPopupTop(36)).toBe(36)
-    expect(autoPopupTop(48)).toBe(48)
+    // 桌面:窗口按钮底边优先(最靠下者胜),不压住系统按钮
+    expect(autoPopupTop(8, 36)).toBe(36)
+    expect(autoPopupTop(8, 48)).toBe(48)
+    expect(autoPopupTop(36, null)).toBe(36)
+    expect(autoPopupTop(null, 40)).toBe(40)
+  })
+
+  it('windowControlsFloor takes the lowest system-button row bottom', () => {
+    expect(windowControlsFloor([32, 40, 36])).toBe(40)
+    expect(windowControlsFloor([])).toBe(null)
+    expect(windowControlsFloor([0, -5])).toBe(null)
   })
 
   it('autoPopupBottom overlaps the composer by at most half a text line', () => {
