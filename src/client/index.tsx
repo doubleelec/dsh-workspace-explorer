@@ -518,6 +518,20 @@ function MermaidBlock(props: { code: string; idKey: string }) {
   }
   // 切换文件时重置(同一组件复用 idKey 变化即新图表)
   useEffect(() => { setState('idle'); setErrMsg(''); setShowSource(false); setFullSize(false); setZoomed(false); setZoomSvg('') }, [props.code])
+  // 进视口自动渲染:块滚到可见区才拉 Mermaid CDN 并 run(整篇打开不被多块图表拖慢;
+  // 块在屏外不加载,失败时保留下方「重试」按钮)。无 IntersectionObserver 时直接渲染。
+  const autoTriedRef = useRef(false)
+  useEffect(() => {
+    if (state !== 'idle' || autoTriedRef.current) return
+    const el = hostRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') { autoTriedRef.current = true; renderNow(); return }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { autoTriedRef.current = true; io.disconnect(); renderNow() }
+    }, { rootMargin: '240px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, props.code])
   return (
     <div className={C('dshwe-mm') + (fullSize ? ` ${C('dshwe-mm-full')}` : '')}>
       <div className={C('dshwe-mm-bar')}>
