@@ -2284,11 +2284,12 @@ function Panel(props: {
     body = <>{renderTree('', 0)}</>
   }
 
-  // 小窗头部是全路径的唯一常驻显示处:预览打开时显示文件全路径,否则显示根目录;
+  // 小窗头部是全路径的唯一常驻显示处:按当前页签显示——预览页显示文件全路径,
+  // 文件/设置页显示当前根目录(切到「文件」时头部跟随变化,不再粘在上次预览路径上);
   // 窗内各处(预览头、文件树行)不再常驻路径,避免同一路径两处出现造成混淆。
   // 与预览自身根一致,避免回「文件」切根后头部路径跳变到工作区根
   const previewRootRender = previewRoot ?? root
-  const headPath = displayPath(preview?.entry.path ?? previewRootRender ?? root ?? '')
+  const headPath = displayPath(tab === 'preview' && preview ? preview.entry.path : (previewRootRender ?? root ?? ''))
 
   let pv: React.ReactNode = null
   if (preview) {
