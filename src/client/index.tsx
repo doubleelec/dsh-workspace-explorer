@@ -15,7 +15,7 @@ import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
 import { cloneZoomSvg, isMermaidLang, loadMermaid } from './mermaid'
-import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth, windowControlsFloor } from './popupLayout'
+import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, parseTitlebarHeight, saveManualHeight, saveManualWidth } from './popupLayout'
 import pkg from '../../package.json'
 import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
@@ -1325,19 +1325,22 @@ const measurePopup = (): { top: number; height: number } => {
   const vh = viewportHeight()
   const header = queryHeader()
   const hr = rectOf(header)
-  // 窗口控制按钮底边(桌面系统标题栏):无边框窗里 header.top 测不到标题栏高度,
-  // 实测右上窗口按钮组(最小化/最大化/关闭一类)的底边作顶界,测不到退 header 顶。
-  const wcBottom = windowControlsFloor(Array.from(document.querySelectorAll('button')).flatMap((b) => {
-    const label = `${b.getAttribute('aria-label') ?? ''} ${b.title ?? ''}`.toLowerCase()
-    if (!/(minimi|maximi|close window|关闭|最小化|最大化|还原)/.test(label)) return []
-    const r = rectOf(b)
-    return isVisibleRect(r) ? [r.bottom] : []
-  }))
-  const top = autoPopupTop(isVisibleRect(hr) ? hr.top : null, wcBottom)
+  // 桌面标题栏高度(宿主正式契约):根元素 data-windows-titlebar +
+  // --dsh-windows-titlebar-height;普通浏览器无此属性时为 null,退 header 顶。
+  const top = autoPopupTop(isVisibleRect(hr) ? hr.top : null, measureTitlebarHeight())
   const composer = queryComposer()
   const cr = rectOf(composer)
   const bottomLimit = autoPopupBottom(isVisibleRect(cr) ? cr.top : null, vh)
   return { top, height: autoPopupHeight(top, bottomLimit, vh) }
+}
+
+/** 读桌面标题栏高度:根元素 data-windows-titlebar + CSS 变量(与 dockkit 同款)。 */
+const measureTitlebarHeight = (): number | null => {
+  try {
+    const root = document.documentElement
+    if (!root.hasAttribute('data-windows-titlebar')) return null
+    return parseTitlebarHeight(getComputedStyle(root).getPropertyValue('--dsh-windows-titlebar-height'))
+  } catch { return null }
 }
 
 /** 默认宽度测量:会话列宽(主窗口去掉左侧边栏)的 55%;不可测退设置页宽度。 */
@@ -1365,7 +1368,8 @@ const measureDefaultWidth = (fallback: number): number => {
 // 实时跟随侧边栏伸缩)。这比查 [data-slot="sidebar"]/会话列槽位可靠 ——
 // 槽位可能是 0 宽占位、会话列可能有隐藏副本,冒泡只认有盒子的祖先。
 // 右 = 可见 details 栏左 edge - 8(没打开时退视口右 edge);
-// 上 = 固定 0(顶满视口,工具栏全盖住;纵向空间全给文件预览,关弹窗再用工具栏);
+// 上 = 桌面标题栏高度(dockkit 同款:--dsh-windows-titlebar-height,全屏回落 20px;
+//     无此属性的普通浏览器为 0,仍顶满视口,工具栏全盖住;纵向空间全给文件预览);
 // 下 = 视口底 - 8(盖住输入框:用户要求最大化时输入框也盖住,关弹窗即可恢复输入;
 //     底部仅留 8px 边距,不再为输入框预留——代价是全屏时打不了字,退出全屏/关闭即恢复)。
 const measureFullscreen = (): { top: number; left: number; width: number; height: number } => {
@@ -1400,8 +1404,8 @@ const measureFullscreen = (): { top: number; left: number; width: number; height
   }
   const left = colRect ? Math.round(colRect.left) + 8 : colLeft !== null ? Math.round(colLeft) + 8 : 16
   const right = isVisibleRect(dtRect) && dtRect.left > left ? Math.round(dtRect.left) - 8 : vw - 16
-  // 上:固定 0,顶满视口(工具栏全盖住;全屏看文件时它没用,关弹窗再用)
-  const top = 0
+  // 上:桌面标题栏高度(系统按钮行不盖),测不到回落 0 顶满视口(与 dockkit 全屏回落同向)
+  const top = measureTitlebarHeight() ?? 0
   // 下:视口底 - 8 —— 全屏覆盖输入框(用户要求)。composerRect 仅供冒泡找会话列,
   // 不再用于底部收窄;输入框被盖住期间打不了字,退出全屏/关闭弹窗即恢复。
   const bottomLimit = vh - 8

@@ -29,18 +29,19 @@ export declare const POPUP_DEFAULT_WIDTH_RATIO = 0.55;
  */
 export declare function autoPopupHeight(top: number, bottomLimit: number, vh: number, minH?: number): number;
 /**
- * 默认顶部:上界 = max(POPUP_TOP_MARGIN, 测得的顶界)。顶界优先取窗口
- * 控制按钮底边(桌面系统按钮行),测不到退会话 header 顶部;两者皆无退 8px。
- * Web 宿主无系统按钮行,header 本就在视口顶附近,效果即固定 8px 盖住胶囊;
- * 桌面无边框窗里 header.top 测不到标题栏高度(内容顶到 y=0),只能实测
- * 系统按钮底边让位——不判断宿主类型,一套公式两边通用。
+ * 默认顶部:上界 = max(POPUP_TOP_MARGIN, 标题栏高度, header 顶部)。
+ * 桌面宿主正式契约:根元素带 data-windows-titlebar 且内联
+ * --dsh-windows-titlebar-height(px 标题栏高度),dockkit 浮窗同款读法
+ * (floatBounds().top;CSS calc(var(--dsh-windows-titlebar-height) + 20px),
+ * 全屏回落 20px)。普通态与全屏共用此下限,测不到(普通浏览器无此属性)
+ * 退 header 顶部,再退 POPUP_TOP_MARGIN。不判断宿主类型,一套公式通用。
  */
-export declare function autoPopupTop(headerTop?: number | null, windowControlsBottom?: number | null): number;
+export declare function autoPopupTop(headerTop?: number | null, titlebarHeight?: number | null): number;
 /**
- * 窗口控制按钮底边(桌面系统按钮行/拖拽区)的实测下限选取(纯函数):
- * 取底边最大的一组(最靠下的那行才是系统按钮行)。无候选返回 null。
+ * 解析桌面标题栏高度 CSS 变量值(纯函数):'36px' → 36;非法/空 → null。
+ * 调用方从根元素 getComputedStyle 取 --dsh-windows-titlebar-height。
  */
-export declare function windowControlsFloor(bottoms: number[]): number | null;
+export declare function parseTitlebarHeight(raw: string | null | undefined): number | null;
 /**
  * 默认底部上限:输入框顶部 + 固定盖深(12px,不超过半行文字)。无输入框时退 vh − 48。
  */
