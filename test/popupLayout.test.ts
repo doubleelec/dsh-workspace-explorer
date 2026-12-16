@@ -75,8 +75,13 @@ describe('clampStoredHeight/clampStoredWidth', () => {
 })
 
 describe('default geometry (cover pill / overlap composer / 55% width)', () => {
-  it('autoPopupTop anchors to the viewport top like fullscreen (always covers the pill)', () => {
+  it('autoPopupTop anchors to viewport top on web, below the system titlebar on desktop', () => {
     expect(autoPopupTop()).toBe(8)
+    expect(autoPopupTop(null)).toBe(8)
+    expect(autoPopupTop(0)).toBe(8)
+    // 桌面标题栏高时让位到标题栏下沿(header 顶部),不压系统按钮
+    expect(autoPopupTop(36)).toBe(36)
+    expect(autoPopupTop(48)).toBe(48)
   })
 
   it('autoPopupBottom overlaps the composer by at most half a text line', () => {

@@ -1323,8 +1323,10 @@ const viewportHeight = (): number => Math.min(window.innerHeight, window.visualV
 const measurePopup = (): { top: number; height: number } => {
   // 移动端键盘弹起时 visualViewport.height 缩小,innerHeight 不变——取小者
   const vh = viewportHeight()
+  const header = queryHeader()
+  const hr = rectOf(header)
+  const top = autoPopupTop(isVisibleRect(hr) ? hr.top : null)
   const composer = queryComposer()
-  const top = autoPopupTop()
   const cr = rectOf(composer)
   const bottomLimit = autoPopupBottom(isVisibleRect(cr) ? cr.top : null, vh)
   return { top, height: autoPopupHeight(top, bottomLimit, vh) }

@@ -29,10 +29,12 @@ export declare const POPUP_DEFAULT_WIDTH_RATIO = 0.55;
  */
 export declare function autoPopupHeight(top: number, bottomLimit: number, vh: number, minH?: number): number;
 /**
- * 默认顶部:与全屏同锚点——固定视口顶(POPUP_TOP_MARGIN),不再按 header
- * 外扩估算(header 高度随版本/缩放变化,44/96px 外扩都曾盖不住胶囊)。
+ * 默认顶部:上界 = max(POPUP_TOP_MARGIN, header 顶部)。Web 宿主 header
+ * 本就在视口顶附近,效果即固定 8px 盖住胶囊;桌面宿主有系统标题栏
+ * (最大化/最小化/关闭按钮与 header 同行),header.top 即标题栏下沿,
+ * 以它为顶自动让位、不再压住系统按钮(桌面 0.3.0-rc.2 实测)。
  */
-export declare function autoPopupTop(): number;
+export declare function autoPopupTop(headerTop?: number | null): number;
 /**
  * 默认底部上限:输入框顶部 + 固定盖深(12px,不超过半行文字)。无输入框时退 vh − 48。
  */
