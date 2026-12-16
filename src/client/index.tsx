@@ -1853,7 +1853,9 @@ function Panel(props: {
       savePreviewTab(sessionId, root, 'preview')
     } else {
       const saved = getSavedPreview(sessionId, root)
-      if (shouldRestorePreview(saved, root)) {
+      // 用户刚点的「文件」已把页签钉为 files(tabRef)时不自动抢回 preview——
+      // 否则切根后的恢复分支 setTab('preview') 会弹回页签,表现为要点两次「文件」。
+      if (shouldRestorePreview(saved, root) && tabRef.current !== 'files') {
         setMdView(getSavedMdView())
         setHtmlView(getSavedHtmlView())
         setTab('preview')
@@ -2386,6 +2388,8 @@ function Panel(props: {
               <button type="button" className={C('dshwe-icobtn')} onClick={() => {
                 setPreview(null); clearSavedPreview(sessionId, root)
                 // 关闭外部预览同样回到工作区文件页(与「文件」tab 同逻辑)
+                // 先钉页签再切根,避免恢复分支抢回 preview(连点两次的同因)
+                tabRef.current = 'files'
                 followSessionRootRef.current = true
                 const wsRoot = cwd ?? effRoot
                 if (wsRoot && root !== null && !sameRootPath(wsRoot, root)) setRoot(wsRoot)
@@ -2462,6 +2466,9 @@ function Panel(props: {
           className={C('dshwe-tab') + (tab === 'files' ? ` ${C('dshwe-tab-on')}` : '')}
           onClick={() => {
             // 回到「文件」:停留在外部根只对预览有意义,切回文件应回到会话工作区
+            // 先钉页签再切根:根恢复分支读到 files 就不抢回 preview(连点两次的根因)
+            tabRef.current = 'files'
+            savePreviewTab(sessionId, cwd ?? effRoot ?? root, 'files')
             followSessionRootRef.current = true
             const wsRoot = cwd ?? effRoot
             if (wsRoot && root !== null && !sameRootPath(wsRoot, root)) setRoot(wsRoot)
