@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.15.0] - 2026-12-16
+
+- **同步桌面端已验证接管修复** — 桌面 profile 实测通过的 7 处修复回灌仓库源码：Host 路由中途失败回滚已注册路由；接管改走插件私有 kind（`dshwe-file`/`dshwe-changes-review`）+ extension 档，不再与内置 `text` 抢同名 kind（桌面宿主 fallback 档拒绝共存）；侧栏隐藏改按 tab 身份（providerId/ownerId）判断且非自己时恢复整列；工作区外文件（absolute 地址、`../` 出圈）拆父目录转交弹窗预览；Panel 根目录跟随开关（显式打开停跟随、切会话重置）；转交消费先切页签、真打开才标已处理；根比较归一化 + 剥 `/C:/` 前导斜杠防双盘符 / Backported seven desktop-verified takeover fixes: host-route rollback on midway failure; plugin-private takeover kinds (`dshwe-file`/`dshwe-changes-review`) at extension band instead of grabbing builtin `text`; sidebar hiding by tab identity with restore; out-of-workspace handoff via absolute addresses and `../` normalization; panel root follow-switch (explicit opens stop following, session switch resets); consume ordering (preview tab first, mark handled only on real open); normalized root comparison and leading-slash drive stripping.
+
 ## [0.14.1] - 2026-12-15
 
 - **修复插件重载时路由残留致启用失败** — 宿主端 `webServer.register()` 返回的 disposer 原先被丢弃、也没用 `ctx.effect` 包起来，插件重组/重载时旧路由还留在表里，新一次 `apply()` 注册第一条 `/dsh-we/api/config` 即撞 `duplicate exact route`、整个插件启用失败。改为 `ctx.effect` 持有全部 disposer，重组先删旧路由再注册；回归测试锁「清理后可再次 apply」 / Fixed stale-route collision on reload: host route disposers from `webServer.register()` were dropped instead of being held in `ctx.effect`, so after a reload/recompose the old routes lingered and the next `apply()` died on `duplicate exact route` for `/dsh-we/api/config`. Registration is now wrapped in `ctx.effect` and releases every disposer on unload.

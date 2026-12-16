@@ -1,6 +1,6 @@
 {
   "name": "@doubleelec/dsh-file-pop",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "description": "File Pop — 点文件直达弹窗预览的工作区文件面板:会话里点文件直接在本插件弹窗预览,含目录树/搜索/预览编辑/媒体与 Markdown 渲染/分支胶囊/按会话记忆 | File Pop: click a file in-session and it pops open here — file tree, search, preview & edit, media/Markdown/Mermaid rendering, branch pill, per-session memory.",
   "license": "MIT",
   "type": "module",
