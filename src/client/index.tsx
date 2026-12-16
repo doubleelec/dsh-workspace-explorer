@@ -465,6 +465,7 @@ function MermaidBlock(props: { code: string; idKey: string }) {
   const [zoomSvg, setZoomSvg] = useState('')
   const hostRef = useRef<HTMLDivElement | null>(null)
   const codeRef = useRef<HTMLDivElement | null>(null)
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const renderNow = (): void => {
     setErrMsg('')
     // 时序修复:此前先 setState('loading') 再等一帧、写内容后零等待就 run,
@@ -523,7 +524,9 @@ function MermaidBlock(props: { code: string; idKey: string }) {
   const autoTriedRef = useRef(false)
   useEffect(() => {
     if (state !== 'idle' || autoTriedRef.current) return
-    const el = hostRef.current
+    // hostRef 所在的 svg 容器在 idle 时 display:none,IO 永不触发;
+    // 观察始终可见的外层块容器 rootRef,触发后再 renderNow。
+    const el = rootRef.current
     if (!el || typeof IntersectionObserver === 'undefined') { autoTriedRef.current = true; renderNow(); return }
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) { autoTriedRef.current = true; io.disconnect(); renderNow() }
@@ -533,7 +536,7 @@ function MermaidBlock(props: { code: string; idKey: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, props.code])
   return (
-    <div className={C('dshwe-mm') + (fullSize ? ` ${C('dshwe-mm-full')}` : '')}>
+    <div ref={rootRef} className={C('dshwe-mm') + (fullSize ? ` ${C('dshwe-mm-full')}` : '')}>
       <div className={C('dshwe-mm-bar')}>
         <span className={C('dshwe-md-lang')}>mermaid</span>
         {state === 'idle' ? (
