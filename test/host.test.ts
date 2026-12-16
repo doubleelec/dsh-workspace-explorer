@@ -498,4 +498,22 @@ describe('路由注册生命周期(重载不残留 → 不撞 duplicate exact ro
     expect(() => (plugin as any).apply(ctx)).not.toThrow()
     expect([...paths].sort()).toEqual(firstPaths.sort())
   })
+
+  it('中途注册失败时回滚已注册路由(不留半截残路由)', () => {
+    const paths = new Set<string>()
+    const ctx: any = {
+      webServer: {
+        register(route: { path: string }) {
+          if (route.path === '/dsh-we/api/peek') throw new Error('boom midway')
+          if (paths.has(route.path)) throw new Error(`duplicate exact route "${route.path}"`)
+          paths.add(route.path)
+          return () => { paths.delete(route.path) }
+        },
+      },
+      effect(fn: any) { fn() },
+    }
+    expect(() => (plugin as any).apply(ctx)).toThrow('boom midway')
+    // /dsh-we/api/config 在 peek 之前已注册成功,失败回滚必须把它也摘掉
+    expect(paths.size).toBe(0)
+  })
 })

@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { createPortal, flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sessionFileAddressLocal, visibleEntries } from './format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, visibleEntries } from './format'
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
@@ -618,28 +618,34 @@ function subscribeSessionCwds(fn: () => void): () => void {
 
 // ---------- 右栏接管 tab(extension 档接管内置 kind:会话里点文件经选型转交弹窗预览页) ----------
 // 宿主选型:tab 注册表按档位 extension > builtin > fallback 排名(内置 text 是
-// fallback、changes-review 是 builtin)。直接以 extension 档接管内置 kind('text'
-// 与 'changes-review'):我们的定义在位时标签 kind 就是内置 kind,正文首帧渲染
-// null(零内容),宿主即便展开整列也看不见内容闪烁;开关(canOpen)关闭时内置定义
-// 自动恢复。注意 kind 身份随之改变:宿主按 kind 判断的逻辑(选型/焦点/恢复)会
-// 落到本插件,这是有意为之。
+// fallback、与任何档都不共存;changes-review 是 builtin)。因此接管必须走
+// 插件私有 kind + extension 档:私有 kind 不与内置共存规则冲突,靠档位压过
+// 内置 fallback/builtin 选型胜出;开关(canOpen)关闭时内置定义自动恢复。
+// (桌面端 0.3.0-rc.2 实测:以同名 text + extension 注册会被注册表以
+//  "tab kind already registered" 拒绝,接管永远落不到本插件。)
 // 正文(FileTabBody)挂载后把文件转交到弹窗「预览」页(requestPreviewOpen)并关掉
 // 右侧栏标签;解析失败/会话根目录未知时保留正文兜底渲染,不依赖宿主 Remote 读文件接口。
 const FILE_TAB_ID = '@doubleelec/dsh-file-pop'
 const REVIEW_TAB_ID = '@doubleelec/dsh-file-pop/changes-review'
-const FILE_TAB_KIND = 'text'
-const REVIEW_TAB_KIND = 'changes-review'
-// 自有 kind(0.13.17 起主路:不再先抢内置 kind)。内置 text/changes-review 的
-// 档位在不同宿主上不同(桌面版 text 是 fallback、与谁都不共存,谁先注册谁
-// 占坑、后注册者必抛——两种顺序我们都撞过)。直注册自有 kind:extension 档
-// + 同 pattern,选型排名压过内置,接管行为不变;正文/Observer 按此 kind 认领。
-const FILE_FALLBACK_KIND = 'dshwe-text'
+// 私有 kind(0.14.x 主路):不再与内置同名抢 kind——同名注册在 fallback 宿主
+// 上必抛 "tab kind already registered"。以 extension 档 + 与内置同款 pattern
+// 注册,选型排名压过内置,接管行为不变;正文按 definition id(包名)分发到
+// sidebar.right.pane.tab,Observer 按 tab 身份(providerId/ownerId)认领。
+const FILE_FALLBACK_KIND = 'dshwe-file'
 const REVIEW_FALLBACK_KIND = 'dshwe-changes-review'
 let effectiveFileKind = FILE_FALLBACK_KIND
 let effectiveReviewKind = REVIEW_FALLBACK_KIND
-/** Observer/正文等比较点统一走这里:拿实际注册成功的 kind。 */
-function isOwnTabKind(kind: string | undefined): boolean {
-  return kind !== undefined && (kind === effectiveFileKind || kind === effectiveReviewKind)
+/**
+ * 判断一个右栏标签是不是本插件的:按 tab 身份(providerId/ownerId 为插件 id),
+ * 不再按 kind 等值——接管标签的 kind 可能是插件私有 kind(dshwe-file /
+ * dshwe-changes-review)或与内置同名(text),按 kind 判断会把内置标签也误认
+ * 成自己的,导致持续隐藏侧栏整列、展开按钮一并消失。
+ */
+function isOwnTab(tab: { providerId?: string; ownerId?: string; kind?: string } | null | undefined): boolean {
+  if (!tab) return false
+  if (tab.providerId === FILE_TAB_ID || tab.ownerId === FILE_TAB_ID) return true
+  if (tab.providerId === REVIEW_TAB_ID || tab.ownerId === REVIEW_TAB_ID) return true
+  return false
 }
 const WHOLE_MAX = 512 * 1024
 const PAGE_SIZE = 200
@@ -660,7 +666,7 @@ interface TabPropsLike {
 interface SidebarRightLike {
   isExpanded?: () => boolean
   toggleExpanded?: () => void
-  active?: () => { kind?: string } | undefined
+  active?: () => { kind?: string; providerId?: string; ownerId?: string } | undefined
 }
 
 let sidebarRightSvc: SidebarRightLike | null = null
@@ -701,27 +707,50 @@ function useTakeoverCfg(): { takeover: boolean; autoRefresh: boolean } {
   return c
 }
 
-/** 地址 → {root, rel} 或拒绝原因;绝对页→ 工作区相对。 */
+/**
+ * 地址 → {root, rel} 或拒绝原因。同时认 session / absolute 两种文件地址:
+ * - 工作区内:root = 会话 cwd,rel = 相对部分;
+ * - 工作区外(含 ../ 出圈):归一化绝对路径后拆「父目录 + 文件名」转交弹窗
+ *   (root = 父目录,rel = 文件名),不再直接返回 outside 落回内置侧栏。
+ */
 function resolveTakeoverTarget(
   address: string,
   sessionId: string | undefined,
   cwdFor: (id: string) => string | null,
 ): { root: string; rel: string } | { error: string } {
   const parsed = parseSessionFileAddress(address)
-  if (!parsed) return { error: 'invalid' }
-  const cwd = cwdFor(parsed.sessionId) ?? (parsed.sessionId === sessionId ? activeCwd : null)
-  if (!cwd) return { error: 'noroot' }
-  const p = parsed.path.replace(/\\/g, '/')
+  const absolute = parsed === undefined ? parseAbsoluteFileAddress(address) : undefined
+  if (!parsed && !absolute) return { error: 'invalid' }
+  const rawPath = parsed ? parsed.path : absolute!.path
+  const p = rawPath.replace(/\\/g, '/')
   if (p === '') return { error: 'dir' }
+  const cwd = parsed ? (cwdFor(parsed.sessionId) ?? (parsed.sessionId === sessionId ? activeCwd : null)) : (sessionId ? cwdFor(sessionId) : null) ?? activeCwd ?? null
   if (isAbsoluteFsPath(p)) {
-    const rel = relFromAbs(cwd, p)
-    if (rel === undefined) return { error: 'outside' }
+    const abs = normalizeAbsPath(p)
+    // 工作区内:root = cwd,rel = 相对部分
+    if (cwd) {
+      const rel = relFromAbs(cwd, abs)
+      if (rel !== undefined) {
+        if (rel === '') return { error: 'dir' }
+        return { root: cwd, rel }
+      }
+    }
+    // 工作区外:拆父目录 + 文件名转交
+    const { dir, base } = splitAbsDirBase(abs)
+    if (base === '') return { error: 'dir' }
+    return { root: dir, rel: base }
+  }
+  // 相对路径:先与 cwd 一起归一(处理 ../),再按上面的绝对规则分流
+  if (!cwd) return { error: 'noroot' }
+  const abs = normalizeAbsPath(p, cwd)
+  const rel = relFromAbs(cwd, abs)
+  if (rel !== undefined) {
     if (rel === '') return { error: 'dir' }
     return { root: cwd, rel }
   }
-  const clean = p.replace(/^(\.\/)+/, '')
-  if (clean === '' || clean.startsWith('../') || clean === '..') return { error: 'outside' }
-  return { root: cwd, rel: clean }
+  const { dir, base } = splitAbsDirBase(abs)
+  if (base === '') return { error: 'dir' }
+  return { root: dir, rel: base }
 }
 
 interface TabState {
@@ -1716,8 +1745,18 @@ function Panel(props: {
   const [c, setC] = useState(getCfg())
   useEffect(() => subscribeCfg(setC), [])
 
-  // root 永远跟随会话 cwd(下拉框已删:单工作区是唯一现实场景,多工作区边际收益不抵维护成本)
+  // 跟随开关:默认跟随当前会话 cwd;显式打开外部根目录(接管转交)后置 false,
+  // 避免 cwd 同步 effect 把刚切到的外部根拉回会话工作区;切换会话时重置为跟随。
+  const followSessionRootRef = useRef(true)
+  const lastSessionIdRef = useRef<string | null>(sessionId)
+  if (lastSessionIdRef.current !== sessionId) {
+    lastSessionIdRef.current = sessionId
+    followSessionRootRef.current = true
+  }
+  // root 默认跟随会话 cwd(下拉框已删:单工作区是唯一现实场景,多工作区边际收益不抵维护成本);
+  // 跟随关闭时(已显式打开外部根)不改根。
   useEffect(() => {
+    if (!followSessionRootRef.current) return
     const cand = cwd ?? effRoot
     if (cand !== root) setRoot(cand)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1782,12 +1821,13 @@ function Panel(props: {
     // 不把上一个会话的 preview 页签带过去显空预览(0.13.13)。
     // 若期间有接管转交请求待消费,以它为准,不恢复旧预览覆盖它。
     const pending = getLatestPreviewOpenRequest()
-    if (pending !== null && pending.root === root && pending.seq > handledOpenSeqRef.current) {
+    if (pending !== null && sameRootPath(pending.root, root) && pending.seq > handledOpenSeqRef.current) {
       handledOpenSeqRef.current = pending.seq
       void loadPreviewPage(
         { name: pending.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${pending.rel}`, rel: pending.rel, size: null },
         0,
       )
+      tabRef.current = 'preview'
       setTab('preview')
       savePreviewTab(sessionId, root, 'preview')
     } else {
@@ -1918,11 +1958,22 @@ function Panel(props: {
     void loadPreviewPage(entry, 0)
   }
   // 接管转交落点:右栏正文选中文件后发 PreviewOpenRequest,这里转成弹窗预览页打开。
-  // Panel 挂载晚于请求时靠 latest 留存补执行;root 未就绪/不一致时不消费,等 root 就绪后补。
+  // Panel 挂载晚于请求时靠 latest 留存补执行;root 不一致时只切根不标已处理,
+  // 等 root effect 的 pending 分支真正打开时再标——提前标 handled 会让切根后
+  // 的 pending 分支因 seq 已处理跳过(只切目录没内容)。
+  // 消费入口先切页签(并同步 tabRef),避免根切换恢复分支把页签写回「文件」。
   const handledOpenSeqRef = useRef(0)
   const consumeOpenRequest = useCallback((req: { root: string; rel: string; name: string; seq: number }): void => {
     if (req.seq <= handledOpenSeqRef.current) return
-    if (root === null || req.root !== root) return
+    // 显式打开请求:停留在该根,不再被会话 cwd 同步拉回
+    followSessionRootRef.current = false
+    tabRef.current = 'preview'
+    setTab('preview')
+    savePreviewTab(sessionId, root, 'preview')
+    if (root === null || !sameRootPath(req.root, root)) {
+      if (root === null || !sameRootPath(req.root, root)) setRoot(req.root)
+      return
+    }
     handledOpenSeqRef.current = req.seq
     openPreview({ name: req.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${req.rel}`, rel: req.rel, size: null })
   }, [root, loadPreviewPage])
@@ -2884,13 +2935,15 @@ export function apply(ctx: CtxLike): void {
     }
     syncStyle()
     document.head.appendChild(style)
-    // Observer 提前隐藏:整列一展开就查当前激活标签,是我们的文件/review kind 时
-    // 立刻加标记类——赶在浏览器绘制前,比正文挂载后的布局回调更早一拍。
+    // Observer 提前隐藏:整列一展开就查当前激活标签,是本插件的 tab(按身份
+    // providerId/ownerId 判断,不再按 kind 等值)时立刻加标记类——赶在浏览器
+    // 绘制前,比正文挂载后的布局回调更早一拍。活动标签不是自己的(或已无
+    // 活动标签)时必须恢复整列可见,不能只藏不恢复,否则展开按钮会消失。
     const observer = new MutationObserver(() => {
       if (!cfg.takeover) return
       try {
-        const activeKind = sidebarRightSvc?.active?.()?.kind
-        if (isOwnTabKind(activeKind)) hideSidebarColumn()
+        if (isOwnTab(sidebarRightSvc?.active?.())) hideSidebarColumn()
+        else showSidebarColumn()
       } catch { /* 无屏幕会话时忽略 */ }
     })
     observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['data-rightbar-open', 'data-sidebar-right-open', 'data-rightbar-collapsed'] })
@@ -2944,7 +2997,7 @@ export function apply(ctx: CtxLike): void {
       // 档位 extension 压过内置 fallback,pattern 长度相同时仍以档位胜出。
       patterns: ['dsh-resource://file/[\\s\\S]+'],
       priority: 'extension',
-      canOpen: (address) => cfg.takeover && (parseSessionFileAddress(address) !== undefined || parseChangesReviewAddress(address) !== undefined),
+      canOpen: (address) => cfg.takeover && (parseSessionFileAddress(address) !== undefined || parseAbsoluteFileAddress(address) !== undefined || parseChangesReviewAddress(address) !== undefined),
       title: (address) => basenameOfAddress(address),
     }))
     if (fileKind !== null) effectiveFileKind = fileKind

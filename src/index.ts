@@ -522,10 +522,17 @@ export default {
       },
     ]
     // 真实 webServer.register 只接受单个 route(数组会被静默塞进前缀表导致路由失效);
-    // 必须用 ctx.effect 持有 disposer:重载/重组时先删旧路由,否则第二次 apply()
-    // 注册第一条 /dsh-we/api/config 即与残留路由撞 duplicate exact route 致插件启用失败。
+    // 必须用 ctx.effect 持有 disposer 并在中途失败时回滚已注册的:重载/重组时
+    // 先删旧路由,否则第二次 apply() 注册第一条 /dsh-we/api/config 即与残留
+    // 路由撞 duplicate exact route 致插件启用失败。
     ctx.effect(() => {
-      const disposers = routes.map((route) => ctx.webServer.register(route))
+      const disposers: Array<() => void> = []
+      try {
+        for (const route of routes) disposers.push(ctx.webServer.register(route))
+      } catch (error) {
+        for (const dispose of disposers) dispose()
+        throw error
+      }
       return () => { for (const dispose of disposers) dispose() }
     })
   },

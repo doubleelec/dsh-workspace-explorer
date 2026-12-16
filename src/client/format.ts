@@ -16,6 +16,12 @@ export const basename = (p: string): string => { const s = p.replace(/\/+$/, '')
 /** 路径归一化(比较用):反斜杠转正斜杠、去尾斜杠、小写——Windows 下会话 cwd 与工作区 path 常在三处不一致。 */
 export const normPath = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
+/** 根目录相等比较(归一化后):反斜杠转正斜杠、去尾斜杠;不做大小写折叠以免误判 Linux 目录。 */
+export function sameRootPath(a: string, b: string): boolean {
+  const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
+  return norm(a) === norm(b)
+}
+
 /** 取小写扩展名;点开头(隐藏文件)或无扩展名返回空串。 */
 export const extOf = (name: string): string => { const i = name.lastIndexOf('.'); return i <= 0 ? '' : name.slice(i + 1).toLowerCase() }
 
@@ -84,6 +90,25 @@ export function parseSessionFileAddress(address: string): { sessionId: string; p
   }
 }
 
+/**
+ * 解析 absolute 域文件地址(dsh-resource://file/absolute/<绝对路径>):无 session,
+ * 路径直接还原为绝对文件系统路径。工作区外的文件经此转交弹窗预览,不再落回内置侧栏。
+ */
+export function parseAbsoluteFileAddress(address: string): { path: string } | undefined {
+  if (!address.startsWith(FILE_ADDRESS_PREFIX)) return undefined
+  const end = address.search(/[?#]/)
+  const body = end === -1 ? address.slice(FILE_ADDRESS_PREFIX.length) : address.slice(FILE_ADDRESS_PREFIX.length, end)
+  const segs = body.split('/')
+  if (segs[0] !== 'absolute') return undefined
+  const rawPath = segs.slice(1)
+  if (rawPath.length === 0 || rawPath.every((s) => s === '')) return undefined
+  try {
+    return { path: rawPath.map((s) => decodeURIComponent(s)).join('/') }
+  } catch {
+    return undefined
+  }
+}
+
 /** 地址末段文件名(tab 标题用,逐段解码)。 */
 export function basenameOfAddress(address: string): string {
   const clean = address.split(/[?#]/)[0] ?? address
@@ -96,6 +121,56 @@ export function basenameOfAddress(address: string): string {
 export function isAbsoluteFsPath(p: string): boolean {
   const n = p.replace(/\\/g, '/')
   return n.startsWith('/') || /^[A-Za-z]:(\/|$)/.test(n)
+}
+
+/**
+ * 把可能是相对/混杂形态的路径归一化为绝对路径:
+ * - 反斜杠转正斜杠,先剥前导斜杠盘符形态 /C:/…(地址段还原常见,否则会拼出
+ *   C:/C:/… 双盘符,Host 侧 stat 报 ENOENT);
+ * - 绝对路径(盘符/根/UNC)原样归一(去尾斜杠、合并 .. 与 .);
+ * - 相对路径先与 cwd 一起归一(处理 ../),再拆;
+ * - 无 cwd 时相对路径原样返回(交给调用方拒)。
+ */
+export function normalizeAbsPath(p: string, cwd?: string): string {
+  let n = p.replace(/\\/g, '/')
+  // 盘符前导斜杠:/C:/... → C:/...('/C:' 的 ':' 后必须是 / 或串尾,避免误伤普通根路径)
+  if (/^\/[A-Za-z]:(\/|$)/.test(n)) n = n.slice(1)
+  const isAbs = isAbsoluteFsPath(n)
+  if (!isAbs) {
+    if (!cwd) return n.replace(/\/+$/, '')
+    const base = cwd.replace(/\\/g, '/')
+    const baseAbs = /^\/[A-Za-z]:(\/|$)/.test(base) ? base.slice(1) : base
+    n = `${baseAbs.replace(/\/+$/, '')}/${n}`
+  }
+  // 合并 . 与 .. 段(绝对路径语义;PC 前导段保留盘符/根)
+  const unc = n.startsWith('//')
+  const drive = /^[A-Za-z]:/.test(n) ? n.slice(0, 2) : ''
+  const rest = drive ? n.slice(2) : n
+  const segs: string[] = []
+  for (const seg of rest.split('/')) {
+    if (seg === '' || seg === '.') continue
+    if (seg === '..') { segs.pop(); continue }
+    segs.push(seg)
+  }
+  const joined = segs.join('/')
+  if (drive) return joined ? `${drive}/${joined}` : `${drive}/`
+  if (unc) return `//${joined}`
+  return `/${joined}`
+}
+
+/**
+ * 把归一化后的绝对路径拆成 { dir, base }:dir 为父目录(Host 根目录约束用),
+ * base 为文件名。盘符根目录文件的 dir 退化为盘符根(C:/)。
+ */
+export function splitAbsDirBase(abs: string): { dir: string; base: string } {
+  const n = normalizeAbsPath(abs)
+  const i = n.lastIndexOf('/')
+  if (i < 0) return { dir: n, base: '' }
+  let dir = n.slice(0, i) || '/'
+  // 盘符根目录文件(C:/a.txt):切点在盘符斜杠上,父目录须保留成 C:/ 而非 C:(Host 按根约束解析)
+  if (/^[A-Za-z]:$/.test(dir)) dir = `${dir}/`
+  const base = n.slice(i + 1)
+  return { dir, base }
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, normPath, pageForLine, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sessionFileAddressLocal, splitDiffRows } from '../src/client/format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, normPath, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, splitDiffRows } from '../src/client/format'
 
 describe('fmtSize', () => {
   it('renders bytes under 1KB', () => {
@@ -157,6 +157,40 @@ describe('relFromAbs', () => {
     expect(relFromAbs('D:/Ws/Proj', 'D:/Ws/Other/a.ts')).toBeUndefined()
     expect(relFromAbs('D:/Ws/Proj', 'D:/Ws/ProjX/a.ts')).toBeUndefined()
     expect(relFromAbs('', 'D:/Ws/Proj/a.ts')).toBeUndefined()
+  })
+})
+
+describe('parseAbsoluteFileAddress / normalizeAbsPath / splitAbsDirBase / sameRootPath', () => {
+  it('parses absolute-scope file addresses (no session)', () => {
+    expect(parseAbsoluteFileAddress('dsh-resource://file/absolute/D:/Docs/a%20b.md')).toEqual({ path: 'D:/Docs/a b.md' })
+    expect(parseAbsoluteFileAddress('dsh-resource://file/absolute/home/me/a.ts')).toEqual({ path: 'home/me/a.ts' })
+  })
+
+  it('rejects session-scope and empty absolute addresses', () => {
+    expect(parseAbsoluteFileAddress('dsh-resource://file/session/s1/a.ts')).toBeUndefined()
+    expect(parseAbsoluteFileAddress('dsh-resource://file/absolute/')).toBeUndefined()
+    expect(parseAbsoluteFileAddress('dsh-resource://file/absolute')).toBeUndefined()
+  })
+
+  it('strips leading-slash drive form (no C:/C:/ double drive)', () => {
+    expect(normalizeAbsPath('/C:/Users/me/a.txt')).toBe('C:/Users/me/a.txt')
+    expect(normalizeAbsPath('C:/Users/me/a.txt')).toBe('C:/Users/me/a.txt')
+  })
+
+  it('resolves relative paths against cwd including ../', () => {
+    expect(normalizeAbsPath('../outside/file.txt', 'D:/Ws/Proj')).toBe('D:/Ws/outside/file.txt')
+    expect(normalizeAbsPath('./src/a.ts', 'D:/Ws/Proj')).toBe('D:/Ws/Proj/src/a.ts')
+  })
+
+  it('splits absolute path into parent dir + basename', () => {
+    expect(splitAbsDirBase('D:/Ws/outside/file.txt')).toEqual({ dir: 'D:/Ws/outside', base: 'file.txt' })
+    expect(splitAbsDirBase('C:/a.txt')).toEqual({ dir: 'C:/', base: 'a.txt' })
+    expect(splitAbsDirBase('/home/me/a.txt')).toEqual({ dir: '/home/me', base: 'a.txt' })
+  })
+
+  it('compares roots after normalization (backslashes, trailing slash)', () => {
+    expect(sameRootPath('D:\\Ws\\Proj\\', 'D:/Ws/Proj')).toBe(true)
+    expect(sameRootPath('D:/Ws/Proj', 'D:/Ws/Other')).toBe(false)
   })
 })
 

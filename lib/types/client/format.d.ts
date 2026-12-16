@@ -7,6 +7,8 @@ export declare const fmtSize: (n: number | null | undefined) => string;
 export declare const basename: (p: string) => string;
 /** 路径归一化(比较用):反斜杠转正斜杠、去尾斜杠、小写——Windows 下会话 cwd 与工作区 path 常在三处不一致。 */
 export declare const normPath: (p: string) => string;
+/** 根目录相等比较(归一化后):反斜杠转正斜杠、去尾斜杠;不做大小写折叠以免误判 Linux 目录。 */
+export declare function sameRootPath(a: string, b: string): boolean;
 /** 取小写扩展名;点开头(隐藏文件)或无扩展名返回空串。 */
 export declare const extOf: (name: string) => string;
 /** 展示层噪声目录名单(与 host 名单一致,前端展示过滤用,host 不动)。 */
@@ -30,10 +32,34 @@ export declare function parseSessionFileAddress(address: string): {
     sessionId: string;
     path: string;
 } | undefined;
+/**
+ * 解析 absolute 域文件地址(dsh-resource://file/absolute/<绝对路径>):无 session,
+ * 路径直接还原为绝对文件系统路径。工作区外的文件经此转交弹窗预览,不再落回内置侧栏。
+ */
+export declare function parseAbsoluteFileAddress(address: string): {
+    path: string;
+} | undefined;
 /** 地址末段文件名(tab 标题用,逐段解码)。 */
 export declare function basenameOfAddress(address: string): string;
 /** 绝对文件系统路径?盘符形(C:/)、根形(/…)、UNC(//server)均算,反斜杠先归一。 */
 export declare function isAbsoluteFsPath(p: string): boolean;
+/**
+ * 把可能是相对/混杂形态的路径归一化为绝对路径:
+ * - 反斜杠转正斜杠,先剥前导斜杠盘符形态 /C:/…(地址段还原常见,否则会拼出
+ *   C:/C:/… 双盘符,Host 侧 stat 报 ENOENT);
+ * - 绝对路径(盘符/根/UNC)原样归一(去尾斜杠、合并 .. 与 .);
+ * - 相对路径先与 cwd 一起归一(处理 ../),再拆;
+ * - 无 cwd 时相对路径原样返回(交给调用方拒)。
+ */
+export declare function normalizeAbsPath(p: string, cwd?: string): string;
+/**
+ * 把归一化后的绝对路径拆成 { dir, base }:dir 为父目录(Host 根目录约束用),
+ * base 为文件名。盘符根目录文件的 dir 退化为盘符根(C:/)。
+ */
+export declare function splitAbsDirBase(abs: string): {
+    dir: string;
+    base: string;
+};
 /**
  * abs 在 root 之下时返回相对部分(相等返回 ''),不在其下返回 undefined。
  * 比较大小写不敏感(Windows 盘符/路径大小写惯例),切片用原始归一串保大小写。
