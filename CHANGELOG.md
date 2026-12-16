@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.15.4] - 2026-12-16
+
+- **新会话胶囊 + 预览残留修复** — 在空白/新会话 hero 阶段右侧额外注册一枚「工作区文件」胶囊，解决新会话里 utilities 被隐藏导致胶囊不显示的问题；会话切换时丢弃内存中的上一会话预览，回到新会话自己的记忆或清空，避免旧预览残留。/ New-session pill + preview-stale fix: add a workspace-file pill on the hero (blank/new session) utility slot so it shows even when utilities are hidden; on session switch, drop the previous session's in-memory preview so stale previews no longer bleed into the new session.
+
 ## [0.15.3] - 2026-12-16
 
 - **md 内嵌图自动加载 + 裸 SVG + Mermaid 视口渲染** — 相对路径图片与裸 `<svg>` 块、Mermaid 图表挂载/滚入视口即自动渲染，裸 SVG 清洗后注入（剥 script/foreignObject、on*、javascript:）；失败仍留重试。移除“隐藏图片”按钮 / Auto-load embedded images, render bare inline SVG blocks (sanitized), and auto-render Mermaid on viewport entry; drop the Hide-image button.

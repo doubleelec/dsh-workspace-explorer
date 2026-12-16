@@ -1826,6 +1826,7 @@ function Panel(props: {
   // 避免 cwd 同步 effect 把刚切到的外部根拉回会话工作区;切换会话时重置为跟随。
   const followSessionRootRef = useRef(true)
   const lastSessionIdRef = useRef<string | null>(sessionId)
+  const lastEffectSessionIdRef = useRef<string | null>(sessionId)
   // 会话切换时重置跟随:放 effect 里做(渲染期副作用会被并发渲染丢弃而失效)
   useEffect(() => {
     if (lastSessionIdRef.current !== sessionId) {
@@ -1861,9 +1862,9 @@ function Panel(props: {
   filterRef.current = filter
   const treeScrollRef = useRef(0)
   const previewScrollRef = useRef(0)
-  const persistSessionState = useCallback((sid: string | null, r: string | null): void => {
+  const persistSessionState = useCallback((sid: string | null, r: string | null, previewOverride?: typeof preview | null): void => {
     savePreviewTab(sid, r, tabRef.current)
-    const e = previewRef.current?.entry
+    const e = (previewOverride ?? previewRef.current)?.entry
     // 预览按自身根保存:从 entry 绝对路径与 rel 反推,不要用其它记忆的根
     const pRoot = e ? rootFromEntryPath(e.path, e.rel, r) : r
     if (e && pRoot !== null) savePreviewRef(sid, pRoot, e.rel, e.name, e.size)
@@ -1884,6 +1885,12 @@ function Panel(props: {
 
   useEffect(() => {
     if (root === null) return
+    // 会话切换检测:切会话时丢弃上一会话残留在内存里的预览,回到新会话自己的
+    // 记忆(或清空),避免旧预览在新会话里继续显示。
+    const sessionChanged = lastEffectSessionIdRef.current !== sessionId
+    const prevPreview = previewRef.current
+    lastEffectSessionIdRef.current = sessionId
+    if (sessionChanged) previewRef.current = null
     setDirs({}); setSelected(new Set()); setSelAnchor(null)
     // 恢复浏览位置(0.13.14):展开目录从桶还原并逐个加载,搜索词还原;
     // 滚动在目录树渲染后(rAF)按桶值定位,加载未完时位置可能差几像素,可接受。
@@ -1954,7 +1961,7 @@ function Panel(props: {
     const prevRoot = root
     return () => {
       cancelAnimationFrame(raf)
-      persistSessionState(prevSid, prevRoot)
+      persistSessionState(prevSid, prevRoot, prevPreview)
       setActiveRoot(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3040,8 +3047,15 @@ export function apply(ctx: CtxLike): void {
   // 槽位注册一律经 ctx.effect 持有 disposer(与下方右栏 tab 同款):
   // 裸 slots.inject 的返回值被丢弃,Cordis 会话重组时根注册被摘除且不会重挂,
   // 新会话头部就看不到胶囊(老会话残留还在)——四处头部/浮层/dock/设置全改此形态。
+  // 另外:空白/新会话 (hero 阶段) 的会话头部 utilities 会被 hideChrome 隐藏,
+  // 胶囊在新会话不显示;因此在 hero.options (新会话顶栏右侧,始终渲染) 再挂一份,
+  // 保证新会话也能打开文件抽屉。两处分别只在对应阶段渲染,不会重复。
   ctx.effect(() => slots.inject('conversation.session.header.utilities', () => slots.register(
     { name: 'conversation.session.header.utilities', id: 'workspace-explorer-drawer', order: 20, label: () => tr('drawer.tip') },
+    () => <HeaderAction />,
+  )))
+  ctx.effect(() => slots.inject('conversation.hero.options', () => slots.register(
+    { name: 'conversation.hero.options', id: 'workspace-explorer-drawer', order: 20, label: () => tr('drawer.tip') },
     () => <HeaderAction />,
   )))
   // 占位注册:顶掉旧版原生包在侧边栏底部的「文件」按钮(用户要求仅保留会话头部入口)
