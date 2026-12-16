@@ -1,9 +1,10 @@
 /**
  * 弹窗高度纯函数(无 DOM / 无副作用,可单元测试)。
  *
- * 背景:弹窗高度 = 输入框顶部 − 会话头部底部,输入框多行变高、手机键盘弹起、
- * 会话切换后旧监听没更新都会让它忽高忽矮;旧下限 200 被头部+搜索框吃完就只剩几行。
- * 对策:自动测量保底 320 + 底部拖拽条手动覆盖(存 localStorage,双击恢复自动)。
+ * 背景:默认几何 = 会话区实测(顶部盖住 header 胶囊、底部盖住输入框上部、
+ * 宽度取会话列宽的 55%),输入框多行变高、手机键盘弹起、会话切换后旧监听
+ * 没更新都会让它忽高忽矮;旧下限 200 被头部+搜索框吃完就只剩几行。
+ * 对策:自动测量保底 320 + 左下拖拽手动覆盖(存 localStorage,双击恢复自动)。
  */
 
 /** 自动/手动高度下限:保底能看清 ~10 行文件。 */
@@ -14,17 +15,51 @@ export const POPUP_MANUAL_KEY = 'dshwe.popupH.v1'
 export const POPUP_MIN_W = 280
 /** 手动宽度 localStorage key。 */
 export const POPUP_MANUAL_W_KEY = 'dshwe.popupW.v1'
+/** 默认顶部距会话 header 顶部的外扩(盖住胶囊按钮)。 */
+export const POPUP_TOP_OVERLAP = 44
+/** 默认底部盖住输入框顶部的深度(深度比例,见 autoPopupBottom)。 */
+export const POPUP_BOTTOM_OVERLAP_RATIO = 0.34
+/** 默认宽度 = 会话列宽比例(略过半)。 */
+export const POPUP_DEFAULT_WIDTH_RATIO = 0.55
 
 /**
  * 自动高度数学(measurePopup 的 DOM-free 部分)。
- * @param top - 弹窗顶部(会话 header 底部 + 8)。
- * @param bottomLimit - 底部上限(输入框顶部 − 8,无输入框时 vh − 48)。
+ * @param top - 弹窗顶部(会话 header 顶部 − POPUP_TOP_OVERLAP,夹 ≥8)。
+ * @param bottomLimit - 底部上限(输入框顶部 + 盖深,无输入框时 vh − 48)。
  * @param vh - 视口高度(移动端取 min(innerHeight, visualViewport.height))。
  * @returns 钳制到 [minH, vh − top − 16] 的高度;空间不足保底 minH(允许轻微盖住输入框)。
  */
 export function autoPopupHeight(top: number, bottomLimit: number, vh: number, minH = POPUP_MIN_H): number {
   const maxH = Math.max(minH, vh - top - 16)
   return Math.min(Math.max(minH, bottomLimit - top), maxH)
+}
+
+/**
+ * 默认顶部:会话 header 顶部再往上外扩 POPUP_TOP_OVERLAP(盖住右上角胶囊),
+ * 但不越过视口顶(留 8px 边距)。
+ */
+export function autoPopupTop(headerTop: number | null): number {
+  if (headerTop === null || !Number.isFinite(headerTop)) return 48
+  return Math.max(8, Math.round(headerTop - POPUP_TOP_OVERLAP))
+}
+
+/**
+ * 默认底部上限:输入框顶部 + 盖深(composer 高 * ratio,至少 18px)。无输入框时退 vh − 48。
+ */
+export function autoPopupBottom(composerTop: number | null, composerHeight: number | null, vh: number): number {
+  if (composerTop === null || !Number.isFinite(composerTop)) return vh - 48
+  const h = composerHeight !== null && Number.isFinite(composerHeight) && composerHeight > 0 ? composerHeight : 0
+  const depth = Math.max(18, Math.round(h * POPUP_BOTTOM_OVERLAP_RATIO))
+  return Math.round(composerTop) + depth
+}
+
+/**
+ * 默认宽度:会话列宽 * 55%(略过半),钳制到 [minW, vw − 32]。
+ * 会话列宽不可测时退设置页宽度(c.width)。
+ */
+export function autoPopupWidth(colWidth: number | null, vw: number, fallback: number, minW = POPUP_MIN_W): number {
+  const base = colWidth !== null && Number.isFinite(colWidth) && colWidth > 0 ? Math.round(colWidth * POPUP_DEFAULT_WIDTH_RATIO) : fallback
+  return clampPopupWidth(base, vw, minW)
 }
 
 /**

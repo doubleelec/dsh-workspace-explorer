@@ -71,6 +71,10 @@
 .dshwe-title { font-size: 13px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; direction: rtl; text-align: left; text-overflow: ellipsis; }
 .dshwe-icobtn { border: 0; background: transparent; color: var(--dsw-alias-label-secondary, #9a9a9a); width: 28px; height: 28px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .dshwe-icobtn:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.14)); color: var(--dsw-alias-label-primary, #e8e8e8); }
+/* 关闭按钮:比同排图标按钮更大更显眼(独立类,不影响刷新/全屏按钮) */
+.dshwe-closebtn { border: 0; background: transparent; color: var(--dsw-alias-label-primary, #e8e8e8); width: 36px; height: 36px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.dshwe-closebtn:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.22)); color: var(--dsw-alias-state-error-primary, #e5484d); }
+.dshwe-closebtn:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4176e6); outline-offset: -2px; }
 .dshwe-filter { flex: 1; min-width: 0; height: 30px; background: transparent; color: var(--dsw-alias-label-primary, #e8e8e8); border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35)); border-radius: 8px; padding: 0 8px; font: inherit; font-size: 12.5px; outline: none; }
 .dshwe-filter:focus-visible { border-color: var(--dsw-alias-state-business-primary, #4176e6); }
 .dshwe-filter::placeholder { color: var(--dsw-alias-label-caption, #8a8a8a); }
@@ -163,6 +167,8 @@
 .dshwe-preview-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px 6px; flex: none; flex-wrap: wrap; }
 .dshwe-preview-name { font-size: 12.5px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshwe-preview-meta { font-size: 11px; color: var(--dsw-alias-label-caption, #8a8a8a); flex: none; }
+/* 工作区外文件提醒:预览头小标签(温和黄,不阻断阅读) */
+.dshwe-outside-tag { flex: none; font-size: 11px; line-height: 18px; padding: 1px 8px; border-radius: 999px; color: #c9a227; background: rgba(201, 162, 39, .14); border: 1px solid rgba(201, 162, 39, .45); white-space: nowrap; }
 .dshwe-preview-pre { flex: 1; overflow: auto; margin: 0; padding: 4px 12px 10px; font: 11.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--dsw-alias-label-primary, #e8e8e8); white-space: pre; }
 /* ---- 右栏接管 tab 正文(独占右栏 pane:头 + 变更提示条 + 内容 + 底部动作) ---- */
 .dshwe-tabpage { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; height: 100%; }

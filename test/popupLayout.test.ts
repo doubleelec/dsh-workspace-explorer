@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoPopupHeight, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from '../src/client/popupLayout'
+import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from '../src/client/popupLayout'
 
 describe('autoPopupHeight', () => {
   it('uses the measured space when it fits', () => {
@@ -70,5 +70,25 @@ describe('clampStoredHeight/clampStoredWidth', () => {
   it('keeps an in-range stored value intact', () => {
     expect(clampStoredHeight(500, 100, 800)).toBe(500)
     expect(clampStoredWidth(400, 1280)).toBe(400)
+  })
+})
+
+describe('default geometry (cover pill / overlap composer / 55% width)', () => {
+  it('autoPopupTop overlaps the header pill but clamps to the viewport top', () => {
+    expect(autoPopupTop(200)).toBe(156)
+    expect(autoPopupTop(30)).toBe(8)
+    expect(autoPopupTop(null)).toBe(48)
+  })
+
+  it('autoPopupBottom overlaps the composer top portion', () => {
+    expect(autoPopupBottom(700, 120, 900)).toBe(741)
+    expect(autoPopupBottom(700, 0, 900)).toBe(718)
+    expect(autoPopupBottom(null, null, 900)).toBe(852)
+  })
+
+  it('autoPopupWidth takes 55% of the conversation column', () => {
+    expect(autoPopupWidth(1200, 1600, 384)).toBe(660)
+    expect(autoPopupWidth(null, 1600, 384)).toBe(384)
+    expect(autoPopupWidth(300, 1600, 384)).toBe(280)
   })
 })

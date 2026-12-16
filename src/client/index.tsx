@@ -15,7 +15,7 @@ import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
 import { cloneZoomSvg, isMermaidLang, loadMermaid } from './mermaid'
-import { autoPopupHeight, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from './popupLayout'
+import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from './popupLayout'
 import pkg from '../../package.json'
 import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
@@ -83,6 +83,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'takeover.changed': '文件已变更', 'takeover.reloadNow': '立即重载', 'takeover.reload': '重载',
     'takeover.dir': '这是一个文件夹(地址指向工作区根目录),没有可显示的文件内容。',
     'takeover.outside': '该文件不在会话工作区内,本插件无法读取。',
+    'preview.outside': '该文件不在工作区内',
     'takeover.invalid': '无法识别的文件地址。', 'takeover.noroot': '尚不知道该会话的工作区目录,无法读取文件。',
     'drawer.branch': '当前分支：{name}', 'drawer.branchDetached': '游离 HEAD（{sha}）',
     'review.title': '第 {turn} 轮的修改', 'review.selectFile': '选择文件', 'review.unified': '统一视图', 'review.split': '双列视图',
@@ -142,6 +143,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'takeover.changed': 'File changed', 'takeover.reloadNow': 'Reload now', 'takeover.reload': 'Reload',
     'takeover.dir': 'This is a folder (the address points at the workspace root); there is no file content to show.',
     'takeover.outside': 'This file is outside the session workspace and cannot be read here.',
+    'preview.outside': 'Outside the workspace',
     'takeover.invalid': 'Unrecognized file address.', 'takeover.noroot': 'This session\u2019s workspace directory is not known yet, so the file cannot be read.',
     'drawer.branch': 'Branch: {name}', 'drawer.branchDetached': 'Detached HEAD ({sha})',
     'review.title': 'Turn {turn} changes', 'review.selectFile': 'Select file', 'review.unified': 'Unified view', 'review.split': 'Split view',
@@ -1312,8 +1314,8 @@ const toggleDrawer = (): void => { setOpen(!getOpen()) }
 // 关闭弹窗
 const closeDrawer = (): void => { setOpen(false) }
 
-// 动态测量弹窗区域:顶部 = 会话 header 底部,底部 = 输入框(composer)顶部
-// 即"对话框上方、顶部下方"这段区域,窗口/header/composer 变化时实时更新
+// 动态测量弹窗区域:默认几何 = 顶部盖住 header 胶囊、底部盖住输入框上部,
+// 宽度取会话列宽 55%(略过半)。窗口/header/composer 变化时实时更新
 // 根因:高度 = composer 顶部 − header 底部 − 16,输入框多行变高、手机键盘弹起
 // (visualViewport 缩小)、会话切换后旧监听没更新都会让它变矮;旧下限 200 被
 // 头部+搜索框(~150px)吃完就只剩几行。数学部分抽到 popupLayout.ts 做单测。
@@ -1326,10 +1328,29 @@ const measurePopup = (): { top: number; height: number } => {
   const header = queryHeader()
   const composer = queryComposer()
   const hr = rectOf(header)
-  const top = isVisibleRect(hr) ? Math.round(hr.bottom) + 8 : 48
+  const top = autoPopupTop(isVisibleRect(hr) ? hr.top : null)
   const cr = rectOf(composer)
-  const bottomLimit = isVisibleRect(cr) ? Math.round(cr.top) - 8 : vh - 48
+  const bottomLimit = autoPopupBottom(isVisibleRect(cr) ? cr.top : null, isVisibleRect(cr) ? cr.height : null, vh)
   return { top, height: autoPopupHeight(top, bottomLimit, vh) }
+}
+
+/** 默认宽度测量:会话列宽(主窗口去掉左侧边栏)的 55%;不可测退设置页宽度。 */
+const measureDefaultWidth = (fallback: number): number => {
+  try {
+    const composer = queryComposer()
+    const cr = rectOf(composer)
+    if (composer instanceof HTMLElement && isVisibleRect(cr)) {
+      let p: HTMLElement | null = composer.parentElement
+      while (p && p !== document.body) {
+        const r = rectOf(p)
+        if (isVisibleRect(r) && r.width >= cr.width + 40 && r.top <= cr.top - 100) {
+          return autoPopupWidth(r.width, window.innerWidth, fallback)
+        }
+        p = p.parentElement
+      }
+    }
+  } catch { /* 无屏幕会话时退兜底宽度 */ }
+  return clampPopupWidth(fallback, window.innerWidth)
 }
 
 // 全屏测量:只罩会话消息区。
@@ -2327,6 +2348,14 @@ function Panel(props: {
       <div ref={previewContainerRef} className={C('dshwe-preview-tab')}>
         <div className={C('dshwe-preview-head')}>
           <div className={C('dshwe-preview-name')} title={preview.entry.name}>{preview.entry.name}</div>
+          {(() => {
+            // 工作区外提醒:预览根不在会话工作区内时,在预览头加小标签(温和提示,不阻断阅读)
+            const pRoot = rootFromEntryPath(preview.entry.path, preview.entry.rel, root)
+            const ws = cwd ?? effRoot
+            return pRoot !== null && ws !== null && !sameRootPath(pRoot, ws)
+              ? <span className={C('dshwe-outside-tag')} title={displayPath(pRoot)}>{tr('preview.outside')}</span>
+              : null
+          })()}
           <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
           {isEdit ? (
             <>
@@ -2433,8 +2462,8 @@ function Panel(props: {
             </svg>
           )}
         </button>
-        <button type="button" className={C('dshwe-icobtn')} onClick={closeDrawer} title={tr('close')} aria-label={tr('close')}>
-          <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" /></svg>
+        <button type="button" className={C('dshwe-closebtn')} onClick={closeDrawer} title={tr('close')} aria-label={tr('close')}>
+          <svg viewBox="0 0 16 16" width={20} height={20} aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" /></svg>
         </button>
       </div>
       <div className={C('dshwe-tabs')} role="tablist">
@@ -2647,7 +2676,9 @@ function DrawerRoot() {
     setManualH(null); saveManualHeight(null); setManualW(null); saveManualWidth(null); setRect(measurePopup())
   }
   const popupH = clampStoredHeight(manualH, rect.top, viewportHeight()) ?? rect.height
-  const popupW = clampStoredWidth(manualW, window.innerWidth) ?? c.width
+  // 默认宽度:无手动宽度时按会话列宽 55%(主窗口去掉左侧边栏后的一半多一点),
+  // 有手动宽度仍优先手动(拖拽结果不被默认覆盖)。
+  const popupW = clampStoredWidth(manualW, window.innerWidth) ?? measureDefaultWidth(c.width)
   useEffect(() => {
     const hasMarker = (e: DragEvent): boolean => !!e.dataTransfer && Array.from(e.dataTransfer.types ?? []).includes(MARKER)
     const readPayload = (e: DragEvent): { root?: string; rel?: string; name?: string; type?: string } | null => {
