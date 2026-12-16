@@ -635,8 +635,6 @@ const REVIEW_TAB_ID = '@doubleelec/dsh-file-pop/changes-review'
 // sidebar.right.pane.tab,Observer 按 tab 身份(providerId/ownerId)认领。
 const FILE_FALLBACK_KIND = 'dshwe-file'
 const REVIEW_FALLBACK_KIND = 'dshwe-changes-review'
-let effectiveFileKind = FILE_FALLBACK_KIND
-let effectiveReviewKind = REVIEW_FALLBACK_KIND
 /**
  * 判断一个右栏标签是不是本插件的:按 tab 身份(providerId/ownerId 为插件 id),
  * 不再按 kind 等值——接管标签的 kind 可能是插件私有 kind(dshwe-file /
@@ -1068,7 +1066,7 @@ function FileTabBody(props: TabPropsLike) {
 
   const insertRef = (): void => {
     const useRel = cfg.refStyle === 'relative' && target.root === activeCwd
-    const p = useRel ? target.rel : `${target.root.replace(/\/+$/, '')}/${target.rel}`
+    const p = useRel ? displayPath(target.rel) : displayPath(`${target.root.replace(/\/+$/, '')}/${target.rel}`)
     getBridge()?.insert(`@${p}`)
   }
   const insertBody = async (): Promise<void> => {
@@ -1081,7 +1079,7 @@ function FileTabBody(props: TabPropsLike) {
   return (
     <div className={C('dshwe-tabpage')}>
       <div className={C('dshwe-preview-head')}>
-        <div className={C('dshwe-preview-name')} title={`${target.root.replace(/\/+$/, '')}/${target.rel}`}>{target.rel}</div>
+        <div className={C('dshwe-preview-name')} title={displayPath(`${target.root.replace(/\/+$/, '')}/${target.rel}`)}>{target.rel}</div>
         <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
         {isEdit ? (
           <>
@@ -1325,12 +1323,10 @@ const viewportHeight = (): number => Math.min(window.innerHeight, window.visualV
 const measurePopup = (): { top: number; height: number } => {
   // 移动端键盘弹起时 visualViewport.height 缩小,innerHeight 不变——取小者
   const vh = viewportHeight()
-  const header = queryHeader()
   const composer = queryComposer()
-  const hr = rectOf(header)
-  const top = autoPopupTop(isVisibleRect(hr) ? hr.top : null)
+  const top = autoPopupTop()
   const cr = rectOf(composer)
-  const bottomLimit = autoPopupBottom(isVisibleRect(cr) ? cr.top : null, isVisibleRect(cr) ? cr.height : null, vh)
+  const bottomLimit = autoPopupBottom(isVisibleRect(cr) ? cr.top : null, vh)
   return { top, height: autoPopupHeight(top, bottomLimit, vh) }
 }
 
@@ -1368,7 +1364,6 @@ const measureFullscreen = (): { top: number; left: number; width: number; height
   const header = queryHeader()
   const composer = queryComposer()
   const details = pickVisible('[data-slot="details"]')
-  const headerRect = rectOf(header)
   const composerRect = rectOf(composer)
   const dtRect = rectOf(details)
   // 会话列:从输入框向上冒泡。注意包输入框的栈容器虽宽、顶部却与输入框齐平,
@@ -1770,10 +1765,13 @@ function Panel(props: {
   // 避免 cwd 同步 effect 把刚切到的外部根拉回会话工作区;切换会话时重置为跟随。
   const followSessionRootRef = useRef(true)
   const lastSessionIdRef = useRef<string | null>(sessionId)
-  if (lastSessionIdRef.current !== sessionId) {
-    lastSessionIdRef.current = sessionId
-    followSessionRootRef.current = true
-  }
+  // 会话切换时重置跟随:放 effect 里做(渲染期副作用会被并发渲染丢弃而失效)
+  useEffect(() => {
+    if (lastSessionIdRef.current !== sessionId) {
+      lastSessionIdRef.current = sessionId
+      followSessionRootRef.current = true
+    }
+  }, [sessionId])
   // root 默认跟随会话 cwd(下拉框已删:单工作区是唯一现实场景,多工作区边际收益不抵维护成本);
   // 跟随关闭时(已显式打开外部根)不改根。
   useEffect(() => {
@@ -1859,9 +1857,9 @@ function Panel(props: {
         setMdView(getSavedMdView())
         setHtmlView(getSavedHtmlView())
         setTab('preview')
-        // 恢复读失败(文件已删/不可读):清掉这条坏记忆并回文件夹页,不停在报错预览
+      // 恢复读失败(文件已删/不可读):清掉这条坏记忆并回文件夹页,不停在报错预览
         void loadPreviewPage(
-          { name: saved.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${saved.rel}`, rel: saved.rel, size: saved.size },
+          { name: saved.name, type: 'file', path: `${saved.root.replace(/\/+$/, '')}/${saved.rel}`, rel: saved.rel, size: saved.size },
           0,
         ).then(() => {
           const cur = previewRef.current
@@ -1918,14 +1916,6 @@ function Panel(props: {
   /** 生成 @引用 文本:目录带 / 后缀,文件带扩展名 */
   const refAt = (entry: WsEntry): string => entry.type === 'directory' ? `@${refPath(entry)}/` : `@${refPath(entry)}`
   const insertMarker = (entry: WsEntry): void => { getBridge()?.insert(refAt(entry)) }
-
-  // 统一的 @引用格式化:供 @ 触发源和面板共用
-  // file.rel = 相对路径, file.path = 绝对路径, file.type = 'directory' | 'file'
-  const formatAtRef = (rel: string, absPath: string, type: 'directory' | 'file'): string => {
-    const useRel = c.refStyle === 'relative' && root === cwd
-    const p = useRel ? displayPath(rel) : displayPath(absPath)
-    return type === 'directory' ? `@${p}/` : `@${p}`
-  }
 
   // 整文件预览:≤512KB 一次加载全文、面板内滚动查看,不再按行分页;
   // 超大文件(>512KB)才走分页(保内存、保渲染流畅),此时保留上一页/下一页
@@ -2024,7 +2014,7 @@ function Panel(props: {
     if (!preview || preview.loading || preview.error || !preview.data || root === null) return
     const d = preview.data
     if (d.binary || (d.size ?? 0) > 32768) return
-    const pRoot = rootFromEntryPath(preview.entry.path, preview.entry.rel, root) ?? root
+    const pRoot = previewRoot ?? root
     const res = await api<PeekResult>('peek', { root: pRoot, rel: preview.entry.rel, whole: true })
     if (!res.ok || res.content == null) return
     const b = getBridge()
@@ -2040,7 +2030,7 @@ function Panel(props: {
     if (d.binary || (d.size ?? 0) > WHOLE_MAX) return // 超大文件不编辑
     if (d.hasMore) {
       // 超大文件分页内容不完整,加载全文
-      const pRoot2 = rootFromEntryPath(preview.entry.path, preview.entry.rel, root) ?? root
+      const pRoot2 = previewRoot ?? root
       const res = await api<PeekResult>('peek', { root: pRoot2, rel: preview.entry.rel, whole: true })
       if (!res.ok || res.content == null) return
       fullContent = res.content
@@ -2054,7 +2044,7 @@ function Panel(props: {
     if (!preview || !root || preview.mode !== 'edit') return
     setPreview((prev) => prev ? { ...prev, saving: true, saveError: null } : prev)
     try {
-      const pRoot3 = rootFromEntryPath(preview.entry.path, preview.entry.rel, root) ?? root
+      const pRoot3 = previewRoot ?? root
       const res = await api<{ ok: boolean; error?: string; size?: number }>('write', {
         root: pRoot3, rel: preview.entry.rel, content: preview.editContent, expectedSize: preview.entry.size,
       })
@@ -2297,7 +2287,7 @@ function Panel(props: {
   // 小窗头部是全路径的唯一常驻显示处:预览打开时显示文件全路径,否则显示根目录;
   // 窗内各处(预览头、文件树行)不再常驻路径,避免同一路径两处出现造成混淆。
   // 与预览自身根一致,避免回「文件」切根后头部路径跳变到工作区根
-  const previewRootRender = preview ? rootFromEntryPath(preview.entry.path, preview.entry.rel, root) : root
+  const previewRootRender = previewRoot ?? root
   const headPath = displayPath(preview?.entry.path ?? previewRootRender ?? root ?? '')
 
   let pv: React.ReactNode = null
@@ -2350,7 +2340,7 @@ function Panel(props: {
           <div className={C('dshwe-preview-name')} title={preview.entry.name}>{preview.entry.name}</div>
           {(() => {
             // 工作区外提醒:预览根不在会话工作区内时,在预览头加小标签(温和提示,不阻断阅读)
-            const pRoot = rootFromEntryPath(preview.entry.path, preview.entry.rel, root)
+            const pRoot = previewRoot
             const ws = cwd ?? effRoot
             return pRoot !== null && ws !== null && !sameRootPath(pRoot, ws)
               ? <span className={C('dshwe-outside-tag')} title={displayPath(pRoot)}>{tr('preview.outside')}</span>
@@ -2583,9 +2573,10 @@ function DrawerRoot() {
     document.addEventListener('pointerdown', onDownGuarded, true)
     return () => document.removeEventListener('pointerdown', onDownGuarded, true)
   }, [on, fullscreen])
-  // 动态测量弹窗区域:header 底部 → composer 顶部;窗口尺寸/布局变化时实时更新
+  // 动态测量弹窗区域:顶部固定视口顶(与全屏同锚点)、底部 = composer 顶部 + 浅盖深;
+  // 窗口尺寸/布局变化时实时更新(顶部不再依赖 header,普通态不绑 header 节点)
   // 加固点(针对忽高忽矮):①弹窗打开时强制重测一次;②composer 高度变化(多行输入)
-  // 走同一 ResizeObserver;③会话切换导致 header/composer 替换时重新绑定节点;
+  // 走同一 ResizeObserver;③会话切换导致 composer 替换时重新绑定节点;
   // ④移动端键盘弹起 visualViewport.resize 触发更新。手动拖过高度时以手动为准。
   const rectRef = useRef(rect)
   rectRef.current = rect
@@ -2595,7 +2586,7 @@ function DrawerRoot() {
     const observed = new Set<Element>()
     const ro = new ResizeObserver(update)
     const bind = (): void => {
-      for (const el of Array.from(document.querySelectorAll('[data-slot="conversation.session.header"], [data-slot="conversation.composer.bar"], [data-slot="conversation.composer"], [data-composer-card]'))) {
+      for (const el of Array.from(document.querySelectorAll('[data-slot="conversation.composer.bar"], [data-slot="conversation.composer"], [data-composer-card]'))) {
         if (!observed.has(el)) { observed.add(el); ro.observe(el) }
       }
     }
@@ -2699,7 +2690,7 @@ function DrawerRoot() {
           const root = payload.root ?? getEffectiveRoot()
           const useRel = cfg.refStyle === 'relative' && root !== null && root === activeCwd
           const absPath = root ? `${root.replace(/\/+$/, '')}/${payload.rel}` : payload.rel
-          const p = useRel ? payload.rel : absPath
+          const p = useRel ? displayPath(payload.rel) : displayPath(absPath)
           b.insert(`@${p}/`)
         } else if (!b) {
           console.warn('[dsh-file-pop] drop: bridge not set, cannot insert directory reference')
@@ -2716,7 +2707,7 @@ function DrawerRoot() {
         const root = payload.root ?? getEffectiveRoot()
         const useRel = cfg.refStyle === 'relative' && root !== null && root === activeCwd
         const absPath = root ? `${root.replace(/\/+$/, '')}/${payload.rel}` : payload.rel
-        const p = useRel ? payload.rel : absPath
+        const p = useRel ? displayPath(payload.rel) : displayPath(absPath)
         b.insert(isDir ? `@${p}/` : `@${p}`)
       } else if (!b) {
         console.warn('[dsh-file-pop] drop: bridge not set, cannot insert file reference')
@@ -2954,7 +2945,7 @@ export function apply(ctx: CtxLike): void {
             const absPath = cached?.path ?? rel
             const root = getEffectiveRoot()
             const useRel = cfg.refStyle === 'relative' && root !== null && root === activeCwd
-            const p = useRel ? rel : absPath
+            const p = useRel ? displayPath(rel) : displayPath(absPath)
             console.debug('[dsh-file-pop] @ onPick:', isDir ? `@${p}/` : `@${p}`)
             return { text: isDir ? `@${p}/` : `@${p}` }
           },
@@ -3064,7 +3055,7 @@ export function apply(ctx: CtxLike): void {
         return null
       }
     }
-    const fileKind = registerOwn(FILE_TAB_ID, FILE_FALLBACK_KIND, (k) => ({
+    registerOwn(FILE_TAB_ID, FILE_FALLBACK_KIND, (k) => ({
       id: FILE_TAB_ID,
       kind: k,
       multiple: true,
@@ -3075,7 +3066,6 @@ export function apply(ctx: CtxLike): void {
       canOpen: (address) => cfg.takeover && (parseSessionFileAddress(address) !== undefined || parseAbsoluteFileAddress(address) !== undefined || parseChangesReviewAddress(address) !== undefined),
       title: (address) => basenameOfAddress(address),
     }))
-    if (fileKind !== null) effectiveFileKind = fileKind
     ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
       // keyed 槽位按 key 分发(与内置 text 同形状);id 同步给作兼容双写。
       { name: 'sidebar.right.pane.tab', key: FILE_TAB_ID, id: FILE_TAB_ID },
@@ -3084,7 +3074,7 @@ export function apply(ctx: CtxLike): void {
     // 已修改文件点开的是 changes-review 地址(非 file 地址):用独立 id 接管,
     // 正文直接挂 ReviewTabBody,不再靠同 id 双 kind 的隐式分发。
     // extension 档压过内置的 changes-review;自有 kind 直注册同上。
-    const reviewKind = registerOwn(REVIEW_TAB_ID, REVIEW_FALLBACK_KIND, (k) => ({
+    registerOwn(REVIEW_TAB_ID, REVIEW_FALLBACK_KIND, (k) => ({
       id: REVIEW_TAB_ID,
       kind: k,
       multiple: true,
@@ -3096,7 +3086,6 @@ export function apply(ctx: CtxLike): void {
         return c === undefined ? address : tr('review.title', { turn: c.turn })
       },
     }))
-    if (reviewKind !== null) effectiveReviewKind = reviewKind
     ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
       { name: 'sidebar.right.pane.tab', key: REVIEW_TAB_ID, id: REVIEW_TAB_ID },
       (props: never) => {

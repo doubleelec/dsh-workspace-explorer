@@ -31,13 +31,12 @@ export declare function autoPopupHeight(top: number, bottomLimit: number, vh: nu
 /**
  * 默认顶部:与全屏同锚点——固定视口顶(POPUP_TOP_MARGIN),不再按 header
  * 外扩估算(header 高度随版本/缩放变化,44/96px 外扩都曾盖不住胶囊)。
- * headerTop 参数保留仅为兼容旧签名,现已忽略(测不到 header 时同样生效)。
  */
-export declare function autoPopupTop(_headerTop?: number | null): number;
+export declare function autoPopupTop(): number;
 /**
  * 默认底部上限:输入框顶部 + 固定盖深(12px,不超过半行文字)。无输入框时退 vh − 48。
  */
-export declare function autoPopupBottom(composerTop: number | null, _composerHeight: number | null, vh: number): number;
+export declare function autoPopupBottom(composerTop: number | null, vh: number): number;
 /**
  * 默认宽度:会话列宽 * 55%(略过半),钳制到 [minW, vw − 32]。
  * 会话列宽不可测时退设置页宽度(c.width)。

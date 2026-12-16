@@ -9,6 +9,26 @@ let dir: string
 const originalMax = cfg.max
 const originalIgnore = cfg.ignore.slice()
 
+/**
+ * 诚实假 ctx:register 返回真 disposer(从 routes 摘除),effect 收集 cleanup 供触发。
+ * 不再用 `effect: (fn) => fn()` + `register: (r) => routes.push(r)` 的假路径——
+ * 那会丢弃 cleanup 且 register 返数字,掩盖真实注册/释放逻辑(§8 不掩盖失败)。
+ */
+function fakeWebCtx(routes: any[]) {
+  return {
+    webServer: {
+      register(route: any) {
+        routes.push(route)
+        return () => {
+          const i = routes.indexOf(route)
+          if (i >= 0) routes.splice(i, 1)
+        }
+      },
+    },
+    effect(fn: any) { return fn() },
+  }
+}
+
 beforeEach(async () => {
   cfg.max = originalMax
   cfg.ignore = originalIgnore.slice()
@@ -204,7 +224,7 @@ describe('peek whole 上限(预览整读 ≤512KB,超限回落分页)', () => {
   async function callPeek(body: Record<string, unknown>): Promise<Record<string, any>> {
     const plugin = (await import('../src/index')).default as any
     const routes: any[] = []
-    plugin.apply({ webServer: { register: (r: any) => routes.push(r) }, effect: (fn: any) => fn() })
+    plugin.apply(fakeWebCtx(routes))
     const peek = routes.find((r) => r.path === '/dsh-we/api/peek')!.handler
     const raw = JSON.stringify(body)
     const req: any = {
@@ -380,7 +400,7 @@ describe('api/media (streamed media + Range)', () => {
   }> {
     const plugin = (await import('../src/index')).default as any
     const routes: any[] = []
-    plugin.apply({ webServer: { register: (r: any) => routes.push(r) }, effect: (fn: any) => fn() })
+    plugin.apply(fakeWebCtx(routes))
     const media = routes.find((r) => r.path === '/dsh-we/api/media')!.handler
     const chunks: Buffer[] = []
     const resHeaders: Record<string, string> = {}
@@ -515,5 +535,19 @@ describe('路由注册生命周期(重载不残留 → 不撞 duplicate exact ro
     expect(() => (plugin as any).apply(ctx)).toThrow('boom midway')
     // /dsh-we/api/config 在 peek 之前已注册成功,失败回滚必须把它也摘掉
     expect(paths.size).toBe(0)
+  })
+
+  it('fakeWebCtx 的 cleanup 真释放已注册路由(诚实假路径)', () => {
+    const routes: any[] = []
+    let cleanup: (() => void) | undefined
+    const ctx: any = fakeWebCtx(routes)
+    const origEffect = ctx.effect.bind(ctx)
+    ctx.effect = (fn: any) => { cleanup = origEffect(fn) as (() => void) | undefined }
+    ;(plugin as any).apply(ctx)
+    expect(routes.length).toBeGreaterThan(0)
+    expect(routes.some((r) => r.path === '/dsh-we/api/config')).toBe(true)
+    expect(typeof cleanup).toBe('function')
+    cleanup!()
+    expect(routes.length).toBe(0)
   })
 })

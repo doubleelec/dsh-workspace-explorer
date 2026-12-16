@@ -8,7 +8,10 @@ export declare const basename: (p: string) => string;
 /** 路径归一化(比较用):反斜杠转正斜杠、去尾斜杠、小写——Windows 下会话 cwd 与工作区 path 常在三处不一致。 */
 export declare const normPath: (p: string) => string;
 /** 根目录相等比较(归一化后):反斜杠转正斜杠、去尾斜杠;不做大小写折叠以免误判 Linux 目录。 */
+declare const normRoot: (p: string) => string;
 export declare function sameRootPath(a: string, b: string): boolean;
+/** 导出归一函数:previewState 的恢复比较与此处共用一份逻辑(禁止两处各写一遍)。 */
+export { normRoot };
 /**
  * 显示用路径:统一分隔符为当前系统原生形式(Windows 用反斜杠,其余用正斜杠)。
  * 内部拼接/比较一律用正斜杠归一形态,仅展示与 @ 引用文本走这里,避免

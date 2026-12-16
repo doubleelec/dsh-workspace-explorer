@@ -59,9 +59,13 @@ describe('save/restore', () => {
     savePreviewRef('s1', '/ws', 'docs/a.md', 'a.md', 100)
     const saved = getSavedPreview('s1', '/ws')
     expect(shouldRestorePreview(saved, '/ws')).toBe(true)
-    expect(shouldRestorePreview(saved, '/other')).toBe(false)
+    // 归一化比较(第 7 条):尾斜杠/反斜杠差异不影响恢复判定
+    expect(shouldRestorePreview(saved, '/ws/')).toBe(true)
+    expect(shouldRestorePreview({ ...saved!, root: '\\ws\\' }, '/ws')).toBe(true)
+    // 工作区外预览:自身根与当前树根不同也恢复(按自身根读写,重挂载不丢)
+    expect(shouldRestorePreview(saved, '/other')).toBe(true)
     expect(shouldRestorePreview(null, '/ws')).toBe(false)
-    expect(shouldRestorePreview(saved, null)).toBe(false)
+    expect(shouldRestorePreview(saved, null)).toBe(true)
     __resetPreviewStateForTest()
   })
 

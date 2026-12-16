@@ -15,6 +15,7 @@ describe('autoPopupHeight', () => {
   })
 
   it('never goes below min even when the viewport is tiny', () => {
+    // 保底优先:maxH=max(320, 800-700-16)=320,want=50 被 minH 抬到 320(旧教训:矮弹窗只剩几行)
     expect(autoPopupHeight(700, 750, 800)).toBe(320)
   })
 })
@@ -75,16 +76,12 @@ describe('clampStoredHeight/clampStoredWidth', () => {
 
 describe('default geometry (cover pill / overlap composer / 55% width)', () => {
   it('autoPopupTop anchors to the viewport top like fullscreen (always covers the pill)', () => {
-    expect(autoPopupTop(200)).toBe(8)
-    expect(autoPopupTop(30)).toBe(8)
-    expect(autoPopupTop(null)).toBe(8)
     expect(autoPopupTop()).toBe(8)
   })
 
   it('autoPopupBottom overlaps the composer by at most half a text line', () => {
-    expect(autoPopupBottom(700, 120, 900)).toBe(712)
-    expect(autoPopupBottom(700, 0, 900)).toBe(712)
-    expect(autoPopupBottom(null, null, 900)).toBe(852)
+    expect(autoPopupBottom(700, 900)).toBe(712)
+    expect(autoPopupBottom(null, 900)).toBe(852)
   })
 
   it('autoPopupWidth takes 55% of the conversation column', () => {

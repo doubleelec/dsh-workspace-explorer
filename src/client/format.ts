@@ -17,10 +17,12 @@ export const basename = (p: string): string => { const s = p.replace(/\/+$/, '')
 export const normPath = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 /** 根目录相等比较(归一化后):反斜杠转正斜杠、去尾斜杠;不做大小写折叠以免误判 Linux 目录。 */
+const normRoot = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
 export function sameRootPath(a: string, b: string): boolean {
-  const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
-  return norm(a) === norm(b)
+  return normRoot(a) === normRoot(b)
 }
+/** 导出归一函数:previewState 的恢复比较与此处共用一份逻辑(禁止两处各写一遍)。 */
+export { normRoot }
 
 /**
  * 显示用路径:统一分隔符为当前系统原生形式(Windows 用反斜杠,其余用正斜杠)。

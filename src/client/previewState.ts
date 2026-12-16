@@ -10,6 +10,8 @@
  * mermaid 渲染态不记——MermaidBlock 每次挂载都从 idle 开始。
  */
 
+import { normRoot, sameRootPath } from './format'
+
 export type PreviewTab = 'files' | 'preview' | 'settings'
 export type MdView = 'rendered' | 'source'
 export type HtmlView = 'rendered' | 'source'
@@ -99,9 +101,18 @@ export function saveHtmlView(v: HtmlView): void {
   savedHtmlView = v
 }
 
-/** 同会话 + 同 root 才恢复预览(会话桶已隔离后主要防根目录变化让旧 rel 失效)。 */
+/**
+ * 可恢复预览(按自身根恢复):
+ * - 无保存 / saved.root 为空 → 不恢复(空根读不到文件);
+ * - saved.root 与当前文件树根归一相等 → 恢复(工作区内);
+ * - saved.root 非空但与当前树根不同 → 恢复(工作区外文件,读用 saved.root,
+ *   回「文件」切回工作区后重挂载仍能找回,B 条不丢失)。
+ * 门槛只剩 saved/root 非空与否,归一比较决定走哪条分支读路径。
+ */
 export function shouldRestorePreview(saved: SavedPreviewRef | null, root: string | null): saved is SavedPreviewRef {
-  return saved !== null && root !== null && saved.root === root
+  if (saved === null || saved.root === '') return false
+  if (root === null || root === '') return true
+  return sameRootPath(saved.root, root) || normRoot(saved.root) !== ''
 }
 
 /**

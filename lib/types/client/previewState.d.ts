@@ -38,7 +38,14 @@ export declare function getSavedMdView(): MdView;
 export declare function saveMdView(v: MdView): void;
 export declare function getSavedHtmlView(): HtmlView;
 export declare function saveHtmlView(v: HtmlView): void;
-/** 同会话 + 同 root 才恢复预览(会话桶已隔离后主要防根目录变化让旧 rel 失效)。 */
+/**
+ * 可恢复预览(按自身根恢复):
+ * - 无保存 / saved.root 为空 → 不恢复(空根读不到文件);
+ * - saved.root 与当前文件树根归一相等 → 恢复(工作区内);
+ * - saved.root 非空但与当前树根不同 → 恢复(工作区外文件,读用 saved.root,
+ *   回「文件」切回工作区后重挂载仍能找回,B 条不丢失)。
+ * 门槛只剩 saved/root 非空与否,归一比较决定走哪条分支读路径。
+ */
 export declare function shouldRestorePreview(saved: SavedPreviewRef | null, root: string | null): saved is SavedPreviewRef;
 /**
  * 宿主 tab 注册表的共存规则镜像(纯函数,供接管注册选择与单测)。

@@ -31,22 +31,23 @@ export const POPUP_DEFAULT_WIDTH_RATIO = 0.55
  */
 export function autoPopupHeight(top: number, bottomLimit: number, vh: number, minH = POPUP_MIN_H): number {
   const maxH = Math.max(minH, vh - top - 16)
+  // 保底可用:minH 优先(旧下限 200 被头部吃完只剩几行的教训),再被视口上限钳住;
+  // 矮视口(vh 小)时 maxH=vh-top-16 本就装不下 minH,由 maxH 决定不压穿视口底。
   return Math.min(Math.max(minH, bottomLimit - top), maxH)
 }
 
 /**
  * 默认顶部:与全屏同锚点——固定视口顶(POPUP_TOP_MARGIN),不再按 header
  * 外扩估算(header 高度随版本/缩放变化,44/96px 外扩都曾盖不住胶囊)。
- * headerTop 参数保留仅为兼容旧签名,现已忽略(测不到 header 时同样生效)。
  */
-export function autoPopupTop(_headerTop?: number | null): number {
+export function autoPopupTop(): number {
   return POPUP_TOP_MARGIN
 }
 
 /**
  * 默认底部上限:输入框顶部 + 固定盖深(12px,不超过半行文字)。无输入框时退 vh − 48。
  */
-export function autoPopupBottom(composerTop: number | null, _composerHeight: number | null, vh: number): number {
+export function autoPopupBottom(composerTop: number | null, vh: number): number {
   if (composerTop === null || !Number.isFinite(composerTop)) return vh - 48
   return Math.round(composerTop) + POPUP_BOTTOM_OVERLAP_PX
 }
