@@ -14,25 +14,26 @@ export declare const POPUP_MANUAL_KEY = "dshwe.popupH.v1";
 export declare const POPUP_MIN_W = 280;
 /** 手动宽度 localStorage key。 */
 export declare const POPUP_MANUAL_W_KEY = "dshwe.popupW.v1";
-/** 默认顶部距会话 header 顶部的外扩(盖住胶囊按钮)。 */
-export declare const POPUP_TOP_OVERLAP = 96;
+/** 默认顶部距视口顶的边距(与全屏 top=0 同锚点,留 8px;必然盖住 header 胶囊)。 */
+export declare const POPUP_TOP_MARGIN = 8;
 /** 默认底部盖住输入框顶部的深度(固定像素:不超过半行文字,见 autoPopupBottom)。 */
 export declare const POPUP_BOTTOM_OVERLAP_PX = 12;
 /** 默认宽度 = 会话列宽比例(略过半)。 */
 export declare const POPUP_DEFAULT_WIDTH_RATIO = 0.55;
 /**
  * 自动高度数学(measurePopup 的 DOM-free 部分)。
- * @param top - 弹窗顶部(会话 header 顶部 − POPUP_TOP_OVERLAP,夹 ≥8)。
+ * @param top - 弹窗顶部(固定视口顶边距,与全屏同锚点)。
  * @param bottomLimit - 底部上限(输入框顶部 + 盖深,无输入框时 vh − 48)。
  * @param vh - 视口高度(移动端取 min(innerHeight, visualViewport.height))。
  * @returns 钳制到 [minH, vh − top − 16] 的高度;空间不足保底 minH(允许轻微盖住输入框)。
  */
 export declare function autoPopupHeight(top: number, bottomLimit: number, vh: number, minH?: number): number;
 /**
- * 默认顶部:会话 header 顶部再往上外扩 POPUP_TOP_OVERLAP(盖住右上角胶囊),
- * 但不越过视口顶(留 8px 边距)。
+ * 默认顶部:与全屏同锚点——固定视口顶(POPUP_TOP_MARGIN),不再按 header
+ * 外扩估算(header 高度随版本/缩放变化,44/96px 外扩都曾盖不住胶囊)。
+ * headerTop 参数保留仅为兼容旧签名,现已忽略(测不到 header 时同样生效)。
  */
-export declare function autoPopupTop(headerTop: number | null): number;
+export declare function autoPopupTop(_headerTop?: number | null): number;
 /**
  * 默认底部上限:输入框顶部 + 固定盖深(12px,不超过半行文字)。无输入框时退 vh − 48。
  */

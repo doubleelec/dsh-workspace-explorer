@@ -74,10 +74,11 @@ describe('clampStoredHeight/clampStoredWidth', () => {
 })
 
 describe('default geometry (cover pill / overlap composer / 55% width)', () => {
-  it('autoPopupTop overlaps the header pill but clamps to the viewport top', () => {
-    expect(autoPopupTop(200)).toBe(104)
+  it('autoPopupTop anchors to the viewport top like fullscreen (always covers the pill)', () => {
+    expect(autoPopupTop(200)).toBe(8)
     expect(autoPopupTop(30)).toBe(8)
-    expect(autoPopupTop(null)).toBe(48)
+    expect(autoPopupTop(null)).toBe(8)
+    expect(autoPopupTop()).toBe(8)
   })
 
   it('autoPopupBottom overlaps the composer by at most half a text line', () => {
