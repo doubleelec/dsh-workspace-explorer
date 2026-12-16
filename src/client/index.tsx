@@ -10,14 +10,14 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { createPortal, flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import styles from './panel.module.css'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, visibleEntries } from './format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, displayPath, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, visibleEntries } from './format'
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
 import { cloneZoomSvg, isMermaidLang, loadMermaid } from './mermaid'
 import { autoPopupHeight, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, saveManualHeight, saveManualWidth } from './popupLayout'
 import pkg from '../../package.json'
-import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
+import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, previewRootFor, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
 import { DiffHunks } from './reviewDiff'
 
@@ -1784,7 +1784,10 @@ function Panel(props: {
   const persistSessionState = useCallback((sid: string | null, r: string | null): void => {
     savePreviewTab(sid, r, tabRef.current)
     const e = previewRef.current?.entry
-    if (e && r !== null) savePreviewRef(sid, r, e.rel, e.name, e.size)
+    // 预览按自身根保存(工作区外文件回「文件」切根后,key 仍是外部根,
+    // 否则恢复时按工作区根找外部预览必然落空)
+    const pRoot = previewRootFor(getSavedPreview(sid, r), r)
+    if (e && pRoot !== null) savePreviewRef(sid, pRoot, e.rel, e.name, e.size)
     saveBrowse(sid, r, {
       expanded: Object.keys(expandedRef.current).filter((k) => expandedRef.current[k]),
       treeScrollTop: treeScrollRef.current,
@@ -1849,6 +1852,11 @@ function Panel(props: {
             setTab('files')
           }
         })
+      } else if (previewRef.current !== null) {
+        // 当前预览是工作区外文件(其根 != 当前文件树根)时保留它:
+        // 回「文件」切根回工作区不应清掉正在看的外部预览,点「预览」页签即回到它。
+        // 页签默认落在文件页(树停在工作区),预览内容本身不动。
+        setTab('files')
       } else {
         setPreview(null)
         setTab(getSavedTab(sessionId, root) === 'preview' ? 'files' : getSavedTab(sessionId, root))
@@ -1885,7 +1893,7 @@ function Panel(props: {
     void loadDir(root, '')
     Object.keys(expanded).forEach((rel) => { if (rel !== '') void loadDir(root, rel) })
   }
-  const refPath = (entry: WsEntry): string => (c.refStyle === 'relative' && root === cwd) ? entry.rel : entry.path
+  const refPath = (entry: WsEntry): string => (c.refStyle === 'relative' && root === cwd) ? displayPath(entry.rel) : displayPath(entry.path)
   /** 生成 @引用 文本:目录带 / 后缀,文件带扩展名 */
   const refAt = (entry: WsEntry): string => entry.type === 'directory' ? `@${refPath(entry)}/` : `@${refPath(entry)}`
   const insertMarker = (entry: WsEntry): void => { getBridge()?.insert(refAt(entry)) }
@@ -1894,7 +1902,7 @@ function Panel(props: {
   // file.rel = 相对路径, file.path = 绝对路径, file.type = 'directory' | 'file'
   const formatAtRef = (rel: string, absPath: string, type: 'directory' | 'file'): string => {
     const useRel = c.refStyle === 'relative' && root === cwd
-    const p = useRel ? rel : absPath
+    const p = useRel ? displayPath(rel) : displayPath(absPath)
     return type === 'directory' ? `@${p}/` : `@${p}`
   }
 
@@ -1912,9 +1920,10 @@ function Panel(props: {
     }))
     try {
       const tooLarge = (entry.size ?? 0) > WHOLE_MAX
+      const pRoot = previewRootFor(getSavedPreview(sessionId, root), root) ?? root ?? ''
       const res = tooLarge
-        ? await api<PeekResult>('peek', { root: root ?? '', rel: entry.rel, offset: page * 200, limit: 200 })
-        : await api<PeekResult>('peek', { root: root ?? '', rel: entry.rel, whole: true })
+        ? await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, offset: page * 200, limit: 200 })
+        : await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, whole: true })
       if (!res.ok) throw new Error(res.error ?? 'unknown')
       setPreview((prev) => ({
         entry, loading: false, data: res, error: null, page,
@@ -1945,12 +1954,16 @@ function Panel(props: {
       }))
     }
   }, [root])
+  // 预览自身的根目录:已保存预览的 root 优先,其次当前文件树根。
+  // 工作区外文件预览时文件树根已切回工作区,peek/write 必须用预览自身根。
+  const previewRoot = previewRootFor(getSavedPreview(sessionId, root), root)
   const openPreview = (entry: WsEntry): void => {
     setMdView('rendered')
     saveMdView('rendered')
     setHtmlView('rendered')
     saveHtmlView('rendered')
-    if (root !== null) savePreviewRef(sessionId, root, entry.rel, entry.name, entry.size)
+    const pRoot = previewRootFor(getSavedPreview(sessionId, root), root) ?? root
+    if (pRoot !== null) savePreviewRef(sessionId, pRoot, entry.rel, entry.name, entry.size)
     setTab('preview')
     savePreviewTab(sessionId, root, 'preview')
     // 手动打开新文件:清掉待恢复的预览滚动,新文件从顶部开始(恢复路径不经此处)
@@ -1990,7 +2003,8 @@ function Panel(props: {
     if (!preview || preview.loading || preview.error || !preview.data || root === null) return
     const d = preview.data
     if (d.binary || (d.size ?? 0) > 32768) return
-    const res = await api<PeekResult>('peek', { root, rel: preview.entry.rel, whole: true })
+    const pRoot = previewRootFor(getSavedPreview(sessionId, root), root) ?? root
+    const res = await api<PeekResult>('peek', { root: pRoot, rel: preview.entry.rel, whole: true })
     if (!res.ok || res.content == null) return
     const b = getBridge()
     if (b) b.insert(res.content)
@@ -2005,7 +2019,8 @@ function Panel(props: {
     if (d.binary || (d.size ?? 0) > WHOLE_MAX) return // 超大文件不编辑
     if (d.hasMore) {
       // 超大文件分页内容不完整,加载全文
-      const res = await api<PeekResult>('peek', { root, rel: preview.entry.rel, whole: true })
+      const pRoot2 = previewRootFor(getSavedPreview(sessionId, root), root) ?? root
+      const res = await api<PeekResult>('peek', { root: pRoot2, rel: preview.entry.rel, whole: true })
       if (!res.ok || res.content == null) return
       fullContent = res.content
     }
@@ -2018,8 +2033,9 @@ function Panel(props: {
     if (!preview || !root || preview.mode !== 'edit') return
     setPreview((prev) => prev ? { ...prev, saving: true, saveError: null } : prev)
     try {
+      const pRoot3 = previewRootFor(getSavedPreview(sessionId, root), root) ?? root
       const res = await api<{ ok: boolean; error?: string; size?: number }>('write', {
-        root, rel: preview.entry.rel, content: preview.editContent, expectedSize: preview.entry.size,
+        root: pRoot3, rel: preview.entry.rel, content: preview.editContent, expectedSize: preview.entry.size,
       })
       if (!res.ok) {
         if (res.error === 'file-changed') {
@@ -2259,7 +2275,9 @@ function Panel(props: {
 
   // 小窗头部是全路径的唯一常驻显示处:预览打开时显示文件全路径,否则显示根目录;
   // 窗内各处(预览头、文件树行)不再常驻路径,避免同一路径两处出现造成混淆。
-  const headPath = preview?.entry.path ?? root ?? ''
+  // 与预览自身根一致,避免回「文件」切根后头部路径跳变到工作区根
+  const previewRootRender = previewRootFor(getSavedPreview(sessionId, root), root)
+  const headPath = displayPath(preview?.entry.path ?? previewRootRender ?? root ?? '')
 
   let pv: React.ReactNode = null
   if (preview) {
@@ -2284,7 +2302,7 @@ function Panel(props: {
     } else if (preview.error) {
       contentArea = <div className={C('dshwe-note dshwe-note-err')}>{tr('read.fail')}{preview.error}</div>
     } else if (mediaTypeOf(preview.entry.name) !== undefined) {
-      contentArea = <MediaPreview root={root ?? ''} rel={preview.entry.rel} name={preview.entry.name} />
+      contentArea = <MediaPreview root={previewRootRender ?? ''} rel={preview.entry.rel} name={preview.entry.name} />
     } else if (d?.binary) {
       contentArea = <div className={C('dshwe-note')}>{tr('binary')}</div>
     } else if (isEdit) {
@@ -2296,8 +2314,8 @@ function Panel(props: {
     } else if (mdRendered && mdView === 'rendered') {
       // 放大内嵌图前把恢复记忆钉在当前 md 上:zoom 层关闭路径异常时重开也回到 md,
       // 而不是被中途打开过的图片文件顶掉(放大本身不改 preview 状态,这是双保险)。
-      if (root !== null) savePreviewRef(sessionId, root, preview.entry.rel, preview.entry.name, preview.entry.size)
-      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: root ?? '', mdRel: preview.entry.rel })}</div>
+      if (previewRootRender !== null) savePreviewRef(sessionId, previewRootRender, preview.entry.rel, preview.entry.name, preview.entry.size)
+      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: previewRootRender ?? '', mdRel: preview.entry.rel })}</div>
     } else if (htmlRendered && htmlView === 'rendered') {
       // 简单 HTML 渲染:sandbox 空(禁脚本/同源/表单/顶层跳转)只做静态展示,无清洗器依赖
       contentArea = <iframe className={C('dshwe-html')} sandbox="" srcDoc={d?.content ?? ''} title={preview.entry.name} referrerPolicy="no-referrer" />
@@ -2433,7 +2451,18 @@ function Panel(props: {
         </button>
         <button type="button" role="tab" aria-selected={tab === 'preview'}
           className={C('dshwe-tab') + (tab === 'preview' ? ` ${C('dshwe-tab-on')}` : '')}
-          onClick={() => { setTab('preview'); savePreviewTab(sessionId, root, 'preview') }}>
+          onClick={() => {
+            setTab('preview'); savePreviewTab(sessionId, root, 'preview')
+            // 预览为空时按已保存预览恢复一次(回「文件」切根后点「预览」应回到上次文件,
+            // 含工作区外文件——按其自身根恢复,而非当前文件树根)
+            if (preview === null) {
+              const saved = getSavedPreview(sessionId, root)
+              const pRoot = previewRootFor(saved, root)
+              if (saved && pRoot !== null) {
+                void loadPreviewPage({ name: saved.name, type: 'file', path: `${pRoot.replace(/\/+$/, '')}/${saved.rel}`, rel: saved.rel, size: saved.size }, 0)
+              }
+            }
+          }}>
           <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true"><path d="M1.5 8s2.6-4.5 6.5-4.5S14.5 8 14.5 8 11.9 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" /></svg><span>{tr('tab.preview')}</span><span className={C('dshwe-tab-ind')} />
         </button>
         <button type="button" role="tab" aria-selected={tab === 'settings'}

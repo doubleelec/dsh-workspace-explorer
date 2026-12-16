@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, normPath, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, splitDiffRows } from '../src/client/format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, displayPath, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, normPath, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, splitDiffRows } from '../src/client/format'
 
 describe('fmtSize', () => {
   it('renders bytes under 1KB', () => {
@@ -191,6 +191,13 @@ describe('parseAbsoluteFileAddress / normalizeAbsPath / splitAbsDirBase / sameRo
   it('compares roots after normalization (backslashes, trailing slash)', () => {
     expect(sameRootPath('D:\\Ws\\Proj\\', 'D:/Ws/Proj')).toBe(true)
     expect(sameRootPath('D:/Ws/Proj', 'D:/Ws/Other')).toBe(false)
+  })
+
+  it('displayPath unifies separators to the platform native form', () => {
+    const isWin = typeof navigator !== 'undefined' && /win/i.test((navigator as any).platform || (navigator as any).userAgent || '')
+    const out = displayPath('D:/Ws/Proj/src/a.ts')
+    expect(out).toBe(isWin ? 'D:\\Ws\\Proj\\src\\a.ts' : 'D:/Ws/Proj/src/a.ts')
+    expect(displayPath('D:\\Ws\\Proj/src\\a.ts')).toBe(out)
   })
 })
 

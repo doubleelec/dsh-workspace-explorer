@@ -9,6 +9,12 @@ export declare const basename: (p: string) => string;
 export declare const normPath: (p: string) => string;
 /** 根目录相等比较(归一化后):反斜杠转正斜杠、去尾斜杠;不做大小写折叠以免误判 Linux 目录。 */
 export declare function sameRootPath(a: string, b: string): boolean;
+/**
+ * 显示用路径:统一分隔符为当前系统原生形式(Windows 用反斜杠,其余用正斜杠)。
+ * 内部拼接/比较一律用正斜杠归一形态,仅展示与 @ 引用文本走这里,避免
+ * 同一路径 D:\...\a/b.md 混用两种分隔符。
+ */
+export declare function displayPath(p: string): string;
 /** 取小写扩展名;点开头(隐藏文件)或无扩展名返回空串。 */
 export declare const extOf: (name: string) => string;
 /** 展示层噪声目录名单(与 host 名单一致,前端展示过滤用,host 不动)。 */

@@ -22,6 +22,16 @@ export function sameRootPath(a: string, b: string): boolean {
   return norm(a) === norm(b)
 }
 
+/**
+ * 显示用路径:统一分隔符为当前系统原生形式(Windows 用反斜杠,其余用正斜杠)。
+ * 内部拼接/比较一律用正斜杠归一形态,仅展示与 @ 引用文本走这里,避免
+ * 同一路径 D:\...\a/b.md 混用两种分隔符。
+ */
+export function displayPath(p: string): string {
+  const sep = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent || '') ? '\\' : '/'
+  return p.replace(/\\/g, '/').split('/').join(sep)
+}
+
 /** 取小写扩展名;点开头(隐藏文件)或无扩展名返回空串。 */
 export const extOf = (name: string): string => { const i = name.lastIndexOf('.'); return i <= 0 ? '' : name.slice(i + 1).toLowerCase() }
 
