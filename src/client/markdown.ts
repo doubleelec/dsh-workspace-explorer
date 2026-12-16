@@ -18,6 +18,7 @@ export type MdNode =
   | { t: 'task'; checked: boolean[]; items: MdInline[][] }
   | { t: 'hr' }
   | { t: 'table'; head: MdInline[][]; rows: MdInline[][][] }
+  | { t: 'svg'; text: string }
 
 export type MdInline =
   | { t: 'text'; text: string }
@@ -107,6 +108,22 @@ export function parseMarkdown(src: string): MdNode[] {
       while (i < lines.length && !new RegExp(`^${tick}{3,}\\s*$`).test(lines[i])) { buf.push(lines[i]); i++ }
       i++ // 跳过结束围栏
       blocks.push({ t: 'code', lang, text: buf.join('\n') })
+      continue
+    }
+    // 裸 SVG 块(md 里直接写的整块 <svg>…</svg>):单独成块,渲染层清洗后注入
+    if (/^\s*<svg[\s>]/i.test(line)) {
+      pushPara(para); para = []
+      const buf: string[] = [line]
+      i++
+      if (!/<\/svg\s*>/i.test(line)) {
+        while (i < lines.length) {
+          buf.push(lines[i])
+          const done = /<\/svg\s*>/i.test(lines[i])
+          i++
+          if (done) break
+        }
+      }
+      blocks.push({ t: 'svg', text: buf.join('\n') })
       continue
     }
     // 缩进代码块(4空格,紧跟非空)

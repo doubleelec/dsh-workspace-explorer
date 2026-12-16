@@ -68,7 +68,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'mermaid.retry': '重试', 'mermaid.fail': '图表渲染失败: ',
     'zoom.close': '关闭', 'zoom.hint': '点击任意处或按 Esc 关闭', 'mermaid.zoom': '放大', 'md.image.zoom': '放大图片',
     'md.image': '图片', 'md.image.render': '渲染图片', 'md.image.loading': '图片加载中…',
-    'md.image.retry': '重试', 'md.image.hide': '隐藏图片', 'md.image.fail': '图片加载失败（路径不存在或不在工作区内）',
+    'md.image.retry': '重试', 'md.image.fail': '图片加载失败（路径不存在或不在工作区内）',
     'preview.empty': '还没有预览。点击任意文件行，即可在这里查看。',
     'resize.tip': '左下角拖拽调整大小，双击恢复自动',
     'settings.title': '面板设置', 'settings.general': '通用',
@@ -128,7 +128,7 @@ const DICTS: Record<string, Record<string, string>> = {
     'mermaid.retry': 'Retry', 'mermaid.fail': 'Diagram render failed: ',
     'zoom.close': 'Close', 'zoom.hint': 'Click anywhere or press Esc to close', 'mermaid.zoom': 'Zoom', 'md.image.zoom': 'Zoom image',
     'md.image': 'Image', 'md.image.render': 'Render image', 'md.image.loading': 'Loading image…',
-    'md.image.retry': 'Retry', 'md.image.hide': 'Hide image', 'md.image.fail': 'Image failed to load (missing or outside the workspace)',
+    'md.image.retry': 'Retry', 'md.image.fail': 'Image failed to load (missing or outside the workspace)',
     'preview.empty': 'No preview yet. Click any file row to view it here.',
     'resize.tip': 'Drag from the corner to resize, double-click to reset',
     'settings.title': 'Panel settings', 'settings.general': 'General',
@@ -415,10 +415,7 @@ function MdImageBlock(props: { alt: string; rawSrc: string; ctx: MdRenderCtx }) 
         ) : failed ? (
           <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setFailed(false); setAttempt((a) => a + 1) }}>{tr('md.image.retry')}</button>
         ) : (
-          <>
-            <button type="button" className={C('dshwe-prevbtn')} onClick={() => setZoomed(true)}>{tr('md.image.zoom')}</button>
-            <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setLoaded(false); setFailed(false) }}>{tr('md.image.hide')}</button>
-          </>
+          <button type="button" className={C('dshwe-prevbtn')} onClick={() => setZoomed(true)}>{tr('md.image.zoom')}</button>
         )}
       </span>
       {loaded ? (
@@ -560,6 +557,39 @@ function MermaidBlock(props: { code: string; idKey: string }) {
     </div>
   )
 }
+/**
+ * 裸 SVG 清洗后注入:剥 script/foreignObject、on* 事件属性、javascript: 链接,
+ * 其余原样。清洗只删危险部分,不重写结构(保持原图外观);删空则回落源码文本。
+ */
+function sanitizeInlineSvg(raw: string): string {
+  let s = raw
+  s = s.replace(/<script[\s\S]*?<\/script\s*>/gi, '')
+  s = s.replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '')
+  s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+  s = s.replace(/\s(?:href|xlink:href)\s*=\s*("|')(?:\s*javascript:[^"']*)\1/gi, '')
+  s = s.replace(/\s(?:href|xlink:href)\s*=\s*javascript:[^\s>]*/gi, '')
+  return s.trim() === '' ? '' : s
+}
+
+/** 裸 SVG 块:清洗后在边框内注入(与 Mermaid/图片同框风格),点图放大看全文。 */
+function InlineSvgBlock(props: { text: string }) {
+  const [zoomed, setZoomed] = useState(false)
+  const clean = sanitizeInlineSvg(props.text)
+  if (clean === '') return <pre className={C('dshwe-md-pre')}><code>{props.text}</code></pre>
+  return (
+    <div className={C('dshwe-md-imgblock')}>
+      <div className={C('dshwe-mm-svg')} onClick={() => setZoomed(true)} title={tr('md.image.zoom')} style={{ cursor: 'zoom-in' }}>
+        <span dangerouslySetInnerHTML={{ __html: clean }} />
+      </div>
+      {zoomed ? (
+        <ZoomOverlay onClose={() => setZoomed(false)}>
+          <span className={C('dshwe-zoom-svg')} dangerouslySetInnerHTML={{ __html: clean }} />
+        </ZoomOverlay>
+      ) : null}
+    </div>
+  )
+}
+
 function renderMdBlocks(nodes: MdNode[], keyPrefix: string, ctx: MdRenderCtx | null = null): React.ReactNode[] {
   return nodes.map((n, i) => {
     const key = `${keyPrefix}-${i}`
@@ -568,6 +598,7 @@ function renderMdBlocks(nodes: MdNode[], keyPrefix: string, ctx: MdRenderCtx | n
       return <Tag key={key} className={C('dshwe-md-h') + ` ${C('dshwe-md-h' + n.level)}`}>{renderMdInline(n.inline, key, ctx)}</Tag>
     }
     if (n.t === 'p') return <p key={key} className={C('dshwe-md-p')}>{renderMdInline(n.inline, key, ctx)}</p>
+    if (n.t === 'svg') return <InlineSvgBlock key={key} text={n.text} />
     if (n.t === 'code') {
       if (isMermaidLang(n.lang)) return <MermaidBlock key={key} code={n.text} idKey={key} />
       return <pre key={key} className={C('dshwe-md-pre')}>{n.lang !== '' ? <span className={C('dshwe-md-lang')}>{n.lang}</span> : null}<code>{n.text}</code></pre>

@@ -38,6 +38,9 @@ export type MdNode = {
     t: 'table';
     head: MdInline[][];
     rows: MdInline[][][];
+} | {
+    t: 'svg';
+    text: string;
 };
 export type MdInline = {
     t: 'text';

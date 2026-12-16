@@ -92,4 +92,15 @@ describe('parseMarkdown', () => {
     expect(nodes[0]).toMatchObject({ t: 'p' })
     expect(nodes[1]).toMatchObject({ t: 'p' })
   })
+
+  it('parses a bare inline svg block as its own node (single- and multi-line)', () => {
+    const one = parseMarkdown('<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>')
+    expect(one).toEqual([{ t: 'svg', text: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>' }])
+    const multi = parseMarkdown('before\n\n<svg viewBox="0 0 10 10">\n<rect width="10"/>\n</svg>\n\nafter')
+    expect(multi.map((n) => n.t)).toEqual(['p', 'svg', 'p'])
+    expect(multi[1]).toMatchObject({ t: 'svg' })
+    // 围栏里的 svg 仍是代码,不误判为块
+    const fenced = parseMarkdown('```svg\n<svg></svg>\n```')
+    expect(fenced).toEqual([{ t: 'code', lang: 'svg', text: '<svg></svg>' }])
+  })
 })
