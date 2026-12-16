@@ -64,6 +64,8 @@ describe('save/restore', () => {
     expect(shouldRestorePreview({ ...saved!, root: '\\ws\\' }, '/ws')).toBe(true)
     // 工作区外预览:自身根与当前树根不同也恢复(按自身根读写,重挂载不丢)
     expect(shouldRestorePreview(saved, '/other')).toBe(true)
+    // 合法根 '/' 本身:归一后为空串形态也必须恢复(不自洽 false)
+    expect(shouldRestorePreview({ root: '/', rel: 'a.txt', name: 'a.txt', size: 1 }, '/ws')).toBe(true)
     expect(shouldRestorePreview(null, '/ws')).toBe(false)
     expect(shouldRestorePreview(saved, null)).toBe(true)
     __resetPreviewStateForTest()

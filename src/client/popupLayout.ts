@@ -31,8 +31,9 @@ export const POPUP_DEFAULT_WIDTH_RATIO = 0.55
  */
 export function autoPopupHeight(top: number, bottomLimit: number, vh: number, minH = POPUP_MIN_H): number {
   const maxH = Math.max(minH, vh - top - 16)
-  // 保底可用:minH 优先(旧下限 200 被头部吃完只剩几行的教训),再被视口上限钳住;
-  // 矮视口(vh 小)时 maxH=vh-top-16 本就装不下 minH,由 maxH 决定不压穿视口底。
+  // 保底可用:minH 优先(旧下限 200 被头部吃完只剩几行的教训),上限 maxH=max(minH, vh-top-16)
+  // 保证不矮于 minH;当 vh-top-16 < minH(生产 top 恒 8 故极矮视口才可能)时 maxH=minH,
+  // 弹窗可轻微压住输入框上沿(与盖深同向,可接受),不试图在装不下时硬缩到不可用。
   return Math.min(Math.max(minH, bottomLimit - top), maxH)
 }
 
