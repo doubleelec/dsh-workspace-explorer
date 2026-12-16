@@ -2306,7 +2306,7 @@ function Panel(props: {
     pv = (
       <div ref={previewContainerRef} className={C('dshwe-preview-tab')}>
         <div className={C('dshwe-preview-head')}>
-          <div className={C('dshwe-preview-name')} title={root !== null && preview.entry.rel ? `${root.replace(/\/+$/, '')}/${preview.entry.rel}` : preview.entry.path}>{preview.entry.rel || preview.entry.name}</div>
+          <div className={C('dshwe-preview-name')} title={preview.entry.path}>{preview.entry.path || preview.entry.rel || preview.entry.name}</div>
           <div className={C('dshwe-preview-meta')}>{metaBits.join(' · ')}</div>
           {isEdit ? (
             <>
@@ -2343,7 +2343,14 @@ function Panel(props: {
                 </button>
               ) : null}
               {canEdit ? <button type="button" className={C('dshwe-prevbtn')} onClick={() => void enterEditMode()}>{tr('edit')}</button> : null}
-              <button type="button" className={C('dshwe-icobtn')} onClick={() => { setPreview(null); clearSavedPreview(sessionId, root); setTab('files'); savePreviewTab(sessionId, root, 'files') }} title={tr('close.preview')} aria-label={tr('close.preview')}>
+              <button type="button" className={C('dshwe-icobtn')} onClick={() => {
+                setPreview(null); clearSavedPreview(sessionId, root)
+                // 关闭外部预览同样回到工作区文件页(与「文件」tab 同逻辑)
+                followSessionRootRef.current = true
+                const wsRoot = cwd ?? effRoot
+                if (wsRoot && root !== null && !sameRootPath(wsRoot, root)) setRoot(wsRoot)
+                setTab('files'); savePreviewTab(sessionId, wsRoot ?? root, 'files')
+              }} title={tr('close.preview')} aria-label={tr('close.preview')}>
                 <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" /></svg>
               </button>
             </>
@@ -2413,7 +2420,13 @@ function Panel(props: {
       <div className={C('dshwe-tabs')} role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'files'}
           className={C('dshwe-tab') + (tab === 'files' ? ` ${C('dshwe-tab-on')}` : '')}
-          onClick={() => { setTab('files'); savePreviewTab(sessionId, root, 'files') }}>
+          onClick={() => {
+            // 回到「文件」:停留在外部根只对预览有意义,切回文件应回到会话工作区
+            followSessionRootRef.current = true
+            const wsRoot = cwd ?? effRoot
+            if (wsRoot && root !== null && !sameRootPath(wsRoot, root)) setRoot(wsRoot)
+            setTab('files'); savePreviewTab(sessionId, wsRoot ?? root, 'files')
+          }}>
           <TabFolderSvg /><span>{tr('tab.files')}</span><span className={C('dshwe-tab-ind')} />
         </button>
         <button type="button" role="tab" aria-selected={tab === 'preview'}
