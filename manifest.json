@@ -1,7 +1,7 @@
 {
   "id": "elec-workspace-explorer",
   "name": "File Pop (文件直达弹窗)",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "点会话里的文件直接在本插件弹窗预览,不经右侧边栏:目录树/搜索/预览编辑/@引用/媒体与 Markdown 渲染/按会话记忆浏览位置与预览",
   "kind": "dynamic-cordis-plugin",
   "platforms": {

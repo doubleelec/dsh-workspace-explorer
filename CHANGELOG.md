@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.15.1] - 2026-12-16
+
+- **小窗顶部统一公式（Web 与桌面同享）** — 固定视口顶锚点在桌面宿主上压住了系统窗口按钮（最小化 / 最大化 / 关闭同行）。改为顶部取会话 header 顶边 `max(8, header.top)`：Web 上 header 本就在顶附近行为不变，桌面上自动让到系统标题栏下沿，不再特判宿主 / Unified popup top for web and desktop: instead of a fixed viewport-top anchor (which collided with the desktop system window buttons), the top is now `max(8, header.top)` — unchanged on web, automatically below the system titlebar on desktop, with no host detection.
+
 ## [0.15.0] - 2026-12-16
 
 - **同步桌面端已验证接管修复** — 桌面 profile 实测通过的 7 处修复回灌仓库源码：Host 路由中途失败回滚已注册路由；接管改走插件私有 kind（`dshwe-file`/`dshwe-changes-review`）+ extension 档，不再与内置 `text` 抢同名 kind（桌面宿主 fallback 档拒绝共存）；侧栏隐藏改按 tab 身份（providerId/ownerId）判断且非自己时恢复整列；工作区外文件（absolute 地址、`../` 出圈）拆父目录转交弹窗预览；Panel 根目录跟随开关（显式打开停跟随、切会话重置）；转交消费先切页签、真打开才标已处理；根比较归一化 + 剥 `/C:/` 前导斜杠防双盘符 / Backported seven desktop-verified takeover fixes: host-route rollback on midway failure; plugin-private takeover kinds (`dshwe-file`/`dshwe-changes-review`) at extension band instead of grabbing builtin `text`; sidebar hiding by tab identity with restore; out-of-workspace handoff via absolute addresses and `../` normalization; panel root follow-switch (explicit opens stop following, session switch resets); consume ordering (preview tab first, mark handled only on real open); normalized root comparison and leading-slash drive stripping.
