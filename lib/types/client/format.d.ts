@@ -67,6 +67,13 @@ export declare function splitAbsDirBase(abs: string): {
     base: string;
 };
 /**
+ * 由条目绝对路径与相对 rel 反推其根目录(预览自身根):abs 必须以 rel 结尾,
+ * 切掉尾部 rel 段即根;对不齐(手造 entry)返回 null 由调用方退到当前树根。
+ * 直接用 entry 自身数据推导,避免用「已保存预览」的根——会话桶忽略 root 时
+ * 会串到上一个文件的根,导致工作区外文件按工作区根去读(ENOENT)。
+ */
+export declare function rootFromEntryPath(absPath: string, rel: string, fallback: string | null): string | null;
+/**
  * abs 在 root 之下时返回相对部分(相等返回 ''),不在其下返回 undefined。
  * 比较大小写不敏感(Windows 盘符/路径大小写惯例),切片用原始归一串保大小写。
  */

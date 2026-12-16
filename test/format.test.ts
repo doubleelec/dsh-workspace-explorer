@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, displayPath, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, normPath, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, splitDiffRows } from '../src/client/format'
+import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, diffRows, displayPath, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, normPath, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, rootFromEntryPath, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, splitDiffRows } from '../src/client/format'
 
 describe('fmtSize', () => {
   it('renders bytes under 1KB', () => {
@@ -198,6 +198,18 @@ describe('parseAbsoluteFileAddress / normalizeAbsPath / splitAbsDirBase / sameRo
     const out = displayPath('D:/Ws/Proj/src/a.ts')
     expect(out).toBe(isWin ? 'D:\\Ws\\Proj\\src\\a.ts' : 'D:/Ws/Proj/src/a.ts')
     expect(displayPath('D:\\Ws\\Proj/src\\a.ts')).toBe(out)
+  })
+
+  it('rootFromEntryPath derives the entry root from its own path (no cross-file bleed)', () => {
+    // 工作区外文件:根应是 D:/tmp 而不是当前树根 D:/ws
+    expect(rootFromEntryPath('D:/tmp/outside.md', 'outside.md', 'D:/ws')).toBe('D:/tmp')
+    // 工作区内嵌套文件
+    expect(rootFromEntryPath('D:/ws/src/a.ts', 'src/a.ts', 'D:/ws')).toBe('D:/ws')
+    // 反斜杠混排同样对齐
+    expect(rootFromEntryPath('D:\\tmp\\outside.md', 'outside.md', 'D:/ws')).toBe('D:/tmp')
+    // 对不齐时退fallback
+    expect(rootFromEntryPath('D:/ws/a.ts', 'nope/a.ts', 'D:/ws')).toBe('D:/ws')
+    expect(rootFromEntryPath('D:/ws/a.ts', '', null)).toBe(null)
   })
 })
 

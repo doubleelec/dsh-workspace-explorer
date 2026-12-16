@@ -41,12 +41,6 @@ export declare function saveHtmlView(v: HtmlView): void;
 /** 同会话 + 同 root 才恢复预览(会话桶已隔离后主要防根目录变化让旧 rel 失效)。 */
 export declare function shouldRestorePreview(saved: SavedPreviewRef | null, root: string | null): saved is SavedPreviewRef;
 /**
- * 预览自身的根目录:优先取已保存预览的 root,其次当前 entry 所在根。
- * 工作区外文件预览时当前文件树根已切回工作区,预览读写必须用其自身根,
- * 否则回「文件」tab 后再点「预览」会拿工作区根去读外部 rel 而读不到。
- */
-export declare function previewRootFor(saved: SavedPreviewRef | null, entryRoot: string | null): string | null;
-/**
  * 宿主 tab 注册表的共存规则镜像(纯函数,供接管注册选择与单测)。
  * 与 @deepseek-ai/dsh-client-ui-sidebar-right 的 coexists 逐字同款:
  * extension 与 builtin 可成对占同一 kind(extension 在位、builtin 恢复),

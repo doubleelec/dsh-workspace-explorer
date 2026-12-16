@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { __resetPreviewStateForTest, clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, previewRootFor, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
+import { __resetPreviewStateForTest, clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
 
 describe('previewState defaults', () => {
   it('starts on files tab with no saved preview', () => {
@@ -65,14 +65,13 @@ describe('save/restore', () => {
     __resetPreviewStateForTest()
   })
 
-  it('previewRootFor prefers the saved preview root (outside-workspace files)', () => {
+  it('saved preview carries its own root for outside-workspace files', () => {
     __resetPreviewStateForTest()
     savePreviewRef('s1', 'D:/tmp', 'outside.md', 'outside.md', 42)
     const saved = getSavedPreview('s1', 'D:/ws')
-    // 文件树根已切回工作区时,预览仍用自身根 D:/tmp 读写
-    expect(previewRootFor(saved, 'D:/ws')).toBe('D:/tmp')
-    expect(previewRootFor(null, 'D:/ws')).toBe('D:/ws')
-    expect(previewRootFor(null, null)).toBe(null)
+    // 文件树根已切回工作区时,已保存预览仍记得自身根 D:/tmp 供恢复读写
+    expect(saved?.root).toBe('D:/tmp')
+    expect(saved?.rel).toBe('outside.md')
     __resetPreviewStateForTest()
   })
 })
