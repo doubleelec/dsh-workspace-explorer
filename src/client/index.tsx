@@ -1814,7 +1814,10 @@ function Panel(props: {
     })
   }, [])
   const tabRef = useRef(tab)
-  tabRef.current = tab
+  // tabRef 只在 effect 里同步 state,禁止渲染期 `tabRef.current = tab`:
+  // 渲染期覆盖会把点击处理里刚钉的值(如点「文件」钉 files)刷回旧页签,
+  // 切根恢复分支因此抢页签 → 要点两次「文件」。改为提交后同步。
+  useEffect(() => { tabRef.current = tab }, [tab])
   const previewRef = useRef(preview)
   previewRef.current = preview
 
@@ -1842,7 +1845,8 @@ function Panel(props: {
     // 不把上一个会话的 preview 页签带过去显空预览(0.13.13)。
     // 若期间有接管转交请求待消费,以它为准,不恢复旧预览覆盖它。
     const pending = getLatestPreviewOpenRequest()
-    if (pending !== null && sameRootPath(pending.root, root) && pending.seq > handledOpenSeqRef.current) {
+    // 用户刚钉了 files 时旧转交请求不抢页签(同恢复分支纪律)
+    if (pending !== null && tabRef.current !== 'files' && sameRootPath(pending.root, root) && pending.seq > handledOpenSeqRef.current) {
       handledOpenSeqRef.current = pending.seq
       void loadPreviewPage(
         { name: pending.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${pending.rel}`, rel: pending.rel, size: null },
