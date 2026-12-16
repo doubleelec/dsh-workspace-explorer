@@ -96,6 +96,23 @@ user instruction required). Publishing straight to `latest` exposed every
 user to the 0.14.0 reload bug (`duplicate exact route
 /dsh-we/api/config`, fixed in 0.14.1) before anyone could catch it.
 
+### Test routing (which profile gate applies)
+
+- **Host-affecting changes** (anything in `src/index.ts`, route/config
+  handling, host lifecycle) **must go through 3090 first, then 3080.**
+  3090 serves the repo symlink, so a build alone exercises the new host;
+  3080 needs `scripts/setup.ps1` + a `dsh web` restart. Never skip 3090
+  for these — the host bug class (duplicate routes, takeover kind
+  collisions) only surfaces on a real reload.
+- **Client-only changes** (no host change: client UI/layout/state,
+  `src/client/*`) **may skip 3090** and verify directly on 3080: install
+  via `scripts/setup.ps1`, hard-refresh the page (`Ctrl+Shift+R`), done.
+  Restarting `dsh web` gains nothing for client-only bundles and only
+  interrupts live sessions — do not restart for client-only changes.
+- Either way, "verified" means a human saw it work in the page, not
+  merely that the bundle hash matches. Installing a bundle is never
+  verification, and publishing before that verification defeats the gate.
+
 Daily installs use a local mirror, but **publishing must go to the official
 registry** (mirrors are read-only). Never write the official registry as the
 default `registry` into `.npmrc` — instead route this scope explicitly: with
@@ -106,15 +123,16 @@ with `npm config get '@doubleelec:registry'`; without it, downstream `npm view`
 silently reads the stale mirror. Keep passing `--registry` explicitly on
 publish anyway as belt-and-suspenders.
 
-**Never ask the user for an OTP / 2FA code.** The user-level login to the
-official registry is already stored (`npm whoami --registry=...` returns
-`doubleelec`); releases have always gone out with a plain `npm publish`.
-OTP prompts only appear on a fresh `npm login`, which a routine release
-never needs. If `whoami` comes back unauthenticated, say so and stop —
-do not collect codes from the user. When publishing from inside the DSH
-sandbox, point the cache at the repo's `.tmp` (`$env:npm_config_cache =
-"$PWD/.tmp/npm-cache"` in that pwsh call) or the user-level cache write
-is refused by the sandbox.
+**Never ask the user for an OTP / 2FA code.** When the stored token has
+expired (`npm whoami` returns 401), the smooth path is a visible
+interactive terminal running `npm login` (web auth): the browser opens,
+the user signs in / authorizes there, and the new token is written back
+to `~/.npmrc` — no OTP is ever typed or collected. If that still fails,
+say so and stop; never ask for a code, never run `npm login` from inside
+the sandbox (its auth URL is masked and the flow always fails there).
+When publishing from inside the DSH sandbox, point the cache at the
+repo's `.tmp` (`$env:npm_config_cache = "$PWD/.tmp/npm-cache"` in that
+pwsh call) or the user-level cache write is refused by the sandbox.
 
 Reflecting on the two consecutive releases going out, the smoothest path
 is to run publish from a **user-visible interactive terminal window**
@@ -137,7 +155,8 @@ errors on version conflict and tells you nothing new.
 ```powershell
 cd <repo>
 
-# 1) verify identity (stored login; do NOT run npm login / ask for OTP)
+# 1) verify identity (stored login; on 401 use the visible npm login
+#    window above — never collect an OTP)
 npm whoami --registry=https://registry.npmjs.org/
 
 # 2) sync versions (package.json / dsh.plugin.json / manifest.json),
@@ -145,8 +164,10 @@ npm whoami --registry=https://registry.npmjs.org/
 npm run build
 npm run typecheck
 
-# 3) VERIFY first (in order): dev profile :3090, then this machine's
-#    web profile :3080 — both must pass before anything is published
+# 3) VERIFY first, routed by change kind (see Test routing above):
+#    host changes: :3090 then :3080 (install + restart) — both must pass
+#    client-only changes: :3080 only (install + hard-refresh, no restart)
+#    "verified" = seen working in the page, never just bundle-installed
 
 # 4) publish to `alpha` (default dist-tag), never straight to `latest`
 npm publish --tag alpha --registry=https://registry.npmjs.org/

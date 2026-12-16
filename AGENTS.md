@@ -12,7 +12,7 @@ Two remotes: `origin` (git@github.com:doubleelec/dsh-file-pop.git, public) and `
 
 ## Applying to the live DSH (3080)
 
-Test on the dev profile (3090) first, then ship via `scripts/setup.ps1` — its preflight gate is mandatory and fail-closed: every declared `@deepseek-ai/*` range must be satisfied by the installed runtime and the web profile root must hold no hoisted `@deepseek-ai/*` copy at a differing version, otherwise it refuses to install (a mismatched hoisted copy shadows the runtime and DSH refuses startup; see global AGENTS.md §9). `-PreflightOnly` runs just the gate. A dev-profile copy that differs from the repo means 3090 tested stale code — re-sync before trusting it.
+Test routing by change kind: **host-affecting changes** (`src/index.ts`, routes/lifecycle) go through the dev profile (3090) first, then ship via `scripts/setup.ps1` (preflight gate mandatory and fail-closed: every declared `@deepseek-ai/*` range must be satisfied by the installed runtime and the web profile root must hold no hoisted `@deepseek-ai/*` copy at a differing version, otherwise it refuses to install — a mismatched hoisted copy shadows the runtime and DSH refuses startup; see global AGENTS.md §9) plus a `dsh web` restart. **Client-only changes may skip 3090** and verify directly on 3080 after `scripts/setup.ps1` + hard-refresh (`Ctrl+Shift+R`) — no `dsh web` restart needed or wanted (it only interrupts live sessions). `-PreflightOnly` runs just the gate. A dev-profile copy that differs from the repo means 3090 tested stale code — re-sync before trusting it. Bundle-installed is never "verified": verification means seen working in the page.
 
 ## Publishing to npm
 
