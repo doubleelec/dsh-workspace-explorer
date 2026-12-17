@@ -3,7 +3,7 @@
 ## Status: resolved
 
 ## Answer
-Implemented in commit pending (this change). Commands: `npx tsc --noEmit` (clean), `npx vitest run` (175 passed), `npm run build` (clean), `arch_engine.py check` (ALL CLEAR).
+Implemented in commit 78b9fb7. Commands: `npx tsc --noEmit` (clean), `npx vitest run` (175 passed), `npm run build` (clean), `arch_engine.py check` (ALL CLEAR).
 
 ## Spec
 docs/efforts/client-refactor/spec.md
