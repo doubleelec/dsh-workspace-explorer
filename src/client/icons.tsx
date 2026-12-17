@@ -1,6 +1,5 @@
-import styles from './panel.module.css'
 import { extOf } from './format'
-const C = (k: string): string => styles[k] ?? k
+import { C } from './styles'
 
 /** 文件条目类型:仅图标分流所需字段(index 中 WsEntry 的子集)。 */
 export interface IconEntryLike { name: string; type: 'directory' | 'file' }

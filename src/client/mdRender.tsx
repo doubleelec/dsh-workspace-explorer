@@ -1,12 +1,13 @@
-import { ZoomOverlay, InlineSvgBlock, MermaidBlock } from './index'
+import { ZoomOverlay } from './ZoomOverlay'
+import { InlineSvgBlock } from './InlineSvgBlock'
+import { MermaidBlock } from './MermaidBlock'
 import { resolveEmbeddedMediaRel, isExternalEmbeddedSrc, mediaFileUrl, extOf } from './format'
 import type { MdInline, MdNode } from './markdown'
 import { FILE_META, DEFAULT_META, GLYPHS, FileSvg } from './icons'
 import { isMermaidLang } from './mermaid'
 import { tr } from './i18n'
 import { Fragment, useState } from 'react'
-import styles from './panel.module.css'
-const C = (k: string): string => styles[k] ?? k
+import { C } from './styles'
 
 export interface MdRenderCtx { root: string; mdRel: string }
 export function MdImageBlock(props: { alt: string; rawSrc: string; ctx: MdRenderCtx }) {

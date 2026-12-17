@@ -1,6 +1,4 @@
 import { autoPopupTop, autoPopupBottom, autoPopupHeight, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, parseTitlebarHeight, saveManualHeight, saveManualWidth } from './popupLayout'
-import styles from './panel.module.css'
-const C = (k: string): string => styles[k] ?? k
 export const viewportHeight = (): number => Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight)
 export const measurePopup = (): { top: number; height: number } => {
   const vh = viewportHeight()

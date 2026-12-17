@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react'
-import styles from './panel.module.css'
 import { api } from './hostApi'
 import { FOLDER_D } from './icons'
 import { tr } from './i18n'
 import * as store from './store'
-
-const C = (k: string): string => styles[k] ?? k
+import { C } from './styles'
 
 /** 胶囊文案:当前 Git 分支(有仓库显示「当前分支：xxx」,无仓库回退原标题)。 */
 export function useGitBranchLabel(): string {

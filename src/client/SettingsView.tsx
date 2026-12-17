@@ -1,9 +1,7 @@
-import styles from './panel.module.css'
 import pkg from '../../package.json'
 import { tr } from './i18n'
 import * as store from './store'
-
-const C = (k: string): string => styles[k] ?? k
+import { C } from './styles'
 
 export function SwitchRow(props: { label: string; caption?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (

@@ -9,12 +9,11 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
-import styles from './panel.module.css'
 import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, displayPath, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, rootFromEntryPath, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, visibleEntries } from './format'
 import type { ChangedFileLike, ChangesDiffLike } from './format'
 import { isMarkdownFile, parseMarkdown } from './markdown'
 import type { MdInline, MdNode } from './markdown'
-import { cloneZoomSvg, isMermaidLang, loadMermaid } from './mermaid'
+import { isMermaidLang } from './mermaid'
 import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, parseTitlebarHeight, saveManualHeight, saveManualWidth } from './popupLayout'
 import pkg from '../../package.json'
 import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
@@ -26,9 +25,11 @@ import { SettingsView } from './SettingsView'
 import { DockBridge, insertAtCaret, type InputActionsLike } from './DockBridge'
 import { HeaderAction } from './HeaderAction'
 import { api } from './hostApi'
+import { C } from './styles'
+import type { ConfigResult, ListResult, PeekResult, TreeResult, WsEntry } from './types'
+import { MediaPreview } from './MediaPreview'
 
 const MARKER = 'application/x-dsh-ws-file'
-export const C = (k: string): string => styles[k] ?? k
 
 import { DICTS, NS, tr, rebindLocale, makeLocaleTr } from './i18n'
 
@@ -43,122 +44,6 @@ interface WorkspacesSvcLike {
   create(p: { path: string }): Promise<{ path: string }>
 }
 let workspacesSvc: WorkspacesSvcLike | null = null
-
-interface WsEntry {
-  name: string
-  type: 'directory' | 'file'
-  path: string
-  rel: string
-  size: number | null
-}
-interface ListResult { ok: boolean; error?: string; path?: string; rel?: string; entries?: WsEntry[]; truncated?: boolean }
-interface PeekResult {
-  ok: boolean; error?: string; binary?: boolean; size?: number
-  lineCount?: number | null; startLine?: number; content?: string; hasMore?: boolean
-}
-
-/** 独立图片文件预览:适应容器双限显示;单击进共用放大层(ZoomOverlay,按屏宽放大
- *  ——与 md 内嵌图/Mermaid 同一套放大行为,点任意处/Esc 关闭),不再按原图自然
- *  尺寸溢出滚动;中键/ctrl+点击在新标签页打开原图(保留原能力,不与单击放大抢)。
- *  fit 态只在预览框内自适应,不离开当前页。 */
-function ZoomableImage({ src, alt }: { src: string; alt: string }): React.ReactNode {
-  const [zoomed, setZoomed] = useState(false)
-  const [broken, setBroken] = useState(false)
-  if (broken) {
-    return <div className={C('dshwe-media-imgwrap')}>
-      <div className={C('dshwe-note')}>{alt}</div>
-    </div>
-  }
-  return (
-    <>
-      <div className={C('dshwe-media-imgwrap')}>
-        <img
-          className={C('dshwe-media-img')}
-          src={src}
-          alt={alt}
-          loading="lazy"
-          onError={() => setBroken(true)}
-          onClick={(e) => {
-            if (e.button !== 0 || e.ctrlKey || e.metaKey) { e.preventDefault(); window.open(src, '_blank', 'noopener'); return }
-            setZoomed(true)
-          }}
-          onDoubleClick={() => setZoomed(true)}
-          title="点击按屏宽放大 · Ctrl/中键点击在新标签页打开原图"
-        />
-      </div>
-      {zoomed ? (
-        <ZoomOverlay onClose={() => setZoomed(false)}>
-          <span className={C('dshwe-zoom-imgwrap')}>
-            <img className={C('dshwe-zoom-img')} src={src} alt={alt} />
-          </span>
-        </ZoomOverlay>
-      ) : null}
-    </>
-  )
-}
-
-/** 放大查看层(内嵌图片/Mermaid 共用):内容经 Portal 挂到 <body>,固定全屏居中展示,
- *  点任意处或 Esc 关闭;SVG 按原生尺寸等比放大(矢量渲染,放大不糊)。
- *  关键:本层盖在弹窗之上——pointerdown 必须在捕获阶段拦下 stopPropagation,
- *  否则 DrawerRoot 的「点外部关弹窗」(document 捕获 pointerdown)会把关放大这一下
- *  当成点外部、连弹窗一起关掉;Esc 同理要在捕获阶段拦,免得被弹窗的 Esc 关窗逻辑抢先。
- *  注意别拦 click:React 17+ 的事件委托挂在根容器上,窗口捕获阶段 stopPropagation
- *  会让本层自己的 onClick 永远收不到(0.13.8 的回归:光标是 zoom-out 但点不动)。
- *  click 不需要拦——DrawerRoot 只听 pointerdown,不听 click,放行 click 不会关弹窗。 */
-export function ZoomOverlay(props: { onClose: () => void; children: React.ReactNode }) {
-  const onCloseRef = useRef(props.onClose)
-  onCloseRef.current = props.onClose
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      e.stopImmediatePropagation()
-      onCloseRef.current()
-    }
-    const onDown = (e: PointerEvent): void => { e.stopPropagation() }
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('pointerdown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('pointerdown', onDown, true)
-    }
-  }, [])
-  return createPortal(
-    <div className={C('dshwe-zoom')} role="dialog" aria-modal="true" onClick={props.onClose}>
-      <div className={C('dshwe-zoom-hint')}>{tr('zoom.hint')}</div>
-      {props.children}
-    </div>,
-    document.body,
-  )
-}
-
-/** 媒体文件(图片/PDF/音/视)用浏览器原生元素渲染:字节走宿主受限路由(api/media),
- *  不引任何渲染库;非媒体返回 undefined(走文本预览)。 */
-function MediaPreview(props: { root: string; rel: string; name: string }): React.ReactNode | null {
-  const mt = mediaTypeOf(props.name)
-  if (mt === undefined) return null
-  const src = mediaFileUrl(props.root, props.rel)
-  const [probe, setProbe] = useState<string | null>(null)
-  const onError = (e: React.SyntheticEvent<HTMLMediaElement | HTMLImageElement | HTMLIFrameElement>): void => {
-    const el = e.currentTarget as HTMLMediaElement
-    const code = el.error?.code
-    const msg = el.error?.message ?? ''
-    const label = code === 1 ? 'ABORTED' : code === 2 ? 'NETWORK' : code === 3 ? 'DECODE' : code === 4 ? 'SRC_NOT_SUPPORTED' : 'UNKNOWN'
-    setProbe((prev) => `${prev ?? ''}\nmedia.error code=${code ?? '?'} (${label})${msg ? ' · ' + msg : ''}`)
-  }
-  const probeLine = probe === null ? null : <div className={C('dshwe-note')} style={{ fontFamily: 'monospace', fontSize: 11, whiteSpace: 'pre-wrap' }}>{probe}</div>
-  if (mt.startsWith('image/')) {
-    return <ZoomableImage src={src} alt={props.name} />}
-  if (mt === 'application/pdf') {
-    return <><iframe className={C('dshwe-media-pdf')} src={src} title={props.name} onError={onError} />{probeLine}</>
-  }
-  if (mt.startsWith('audio/')) {
-    return <><audio className={C('dshwe-media-av')} controls preload="metadata" src={src} onError={onError} />{probeLine}</>
-  }
-  return <><video className={C('dshwe-media-av')} controls preload="metadata" src={src} onError={onError} />{probeLine}</>
-}
-interface TreeResult { ok: boolean; error?: string; name?: string; entries?: WsEntry[]; entryCount?: number; truncated?: boolean }
-interface ConfigResult { ok: boolean; ignore?: string[]; max?: number; peekMaxLines?: number }
 
 // ---------- 运行期配置(内存级;面板设置 Tab 与 DSH 设置页共享) ----------
 const NOISE = ['.git', 'node_modules', '__pycache__', '.venv', 'venv', '.pytest_cache', '.ruff_cache', '.mypy_cache', 'dist', 'build', '.next', '.nuxt', 'coverage', '.idea', 'target']
@@ -189,157 +74,6 @@ async function fetchTreeText(root: string, rel: string, depth = 3): Promise<stri
 import { MdImageBlock, renderMdInline, renderMdBlocks, type MdRenderCtx } from './mdRender'
 import { measurePopup, measureFullscreen, measureDefaultWidth, measureTitlebarHeight, viewportHeight, pickVisible, queryComposer, queryConvCol, queryHeader, rectOf, isVisibleRect } from './hostDom'
 import { FOLDER_D, GLYPHS, FILE_META, DEFAULT_META, FolderSvg, FileSvg, ChevronSvg, TabFolderSvg, GearSvg, iconFor } from './icons'
-export function MermaidBlock(props: { code: string; idKey: string }) {
-  const [state, setState] = useState<'idle' | 'rendering' | 'ok' | 'error'>('idle')
-  const [errMsg, setErrMsg] = useState('')
-  const [showSource, setShowSource] = useState(false)
-  // 默认 fit 看全貌;字小就点「实际尺寸」滚动看细节(记忆在组件内,切图重置)
-  const [fullSize, setFullSize] = useState(false)
-  const [zoomed, setZoomed] = useState(false)
-  const [zoomSvg, setZoomSvg] = useState('')
-  const hostRef = useRef<HTMLDivElement | null>(null)
-  const codeRef = useRef<HTMLDivElement | null>(null)
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const renderNow = useCallback((): void => {
-    setErrMsg('')
-    // 时序修复:此前先 setState('loading') 再等一帧、写内容后零等待就 run,
-    // htmlLabels 的 foreignObject 尚未排版,dagre 读到零尺寸,边路由报
-    // "Could not find a suitable point for the given distance"——总是第一次失败。
-    // 新顺序:同步提交可见性 → 写内容 → 等字体+两帧排版 → 零尺寸门禁 → run。
-    try {
-      flushSync(() => { setShowSource(false); setState('rendering') })
-    } catch {
-      // flushSync 在并发渲染上下文不可用时回落到普通 setState
-      setShowSource(false)
-      setState('rendering')
-    }
-    loadMermaid()
-      .then(async (api) => {
-        if (!codeRef.current) throw new Error('mermaid host missing')
-        codeRef.current.removeAttribute('data-processed')
-        codeRef.current.textContent = props.code
-        // CJK 首字 race:等字体就绪再量,否则 label 偏小/为零
-        try {
-          await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready
-        } catch { /* 老浏览器无 document.fonts,忽略 */ }
-        // 等两帧,让 foreignObject labels 完成一轮真实排版
-        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-        if (!codeRef.current) throw new Error('mermaid host missing')
-        // 零尺寸门禁:容器无尺寸时 run 必失败,最多再等 3 帧
-        for (let i = 0; i < 3; i++) {
-          const r = codeRef.current.getBoundingClientRect()
-          if (r.width > 0 && r.height > 0) break
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-          if (!codeRef.current) throw new Error('mermaid host missing')
-        }
-        if (!codeRef.current) throw new Error('mermaid host missing')
-        {
-          const r = codeRef.current.getBoundingClientRect()
-          if (r.width <= 0 || r.height <= 0) throw new Error('preview host has no size yet, retry')
-        }
-        await api.run({ nodes: [codeRef.current] })
-        setState('ok')
-      })
-      .catch((err) => { setErrMsg(String((err as Error)?.message ?? err)); setState('error') })
-  }, [props.code])
-  // 放大:把已渲染的 svg 整段 outerHTML 克隆进全屏层(零尺寸回落源码),不二次
-  // 走 mermaid.run。cloneZoomSvg 原样返回——节点定位/label 排版大量靠内联
-  // style,剥 style(0.13.11)会当场乱套;根 width/height 原样保留,由放大层
-  // CSS 的 max-width 规则统一限宽,不碰图内部任何结构。
-  const openZoom = (): void => {
-    const svg = hostRef.current?.querySelector('svg')
-    setZoomSvg(svg ? cloneZoomSvg(svg.outerHTML) : '')
-    setZoomed(true)
-  }
-  // 切换文件时重置(同一组件复用 idKey 变化即新图表)
-  useEffect(() => { setState('idle'); setErrMsg(''); setShowSource(false); setFullSize(false); setZoomed(false); setZoomSvg('') }, [props.code])
-  // 进视口自动渲染:块滚到可见区才拉 Mermaid CDN 并 run(整篇打开不被多块图表拖慢;
-  // 块在屏外不加载,失败时保留下方「重试」按钮)。无 IntersectionObserver 时直接渲染。
-  const autoTriedRef = useRef(false)
-  useEffect(() => {
-    if (state !== 'idle' || autoTriedRef.current) return
-    // hostRef 所在的 svg 容器在 idle 时 display:none,IO 永不触发;
-    // 观察始终可见的外层块容器 rootRef,触发后再 renderNow。
-    const el = rootRef.current
-    if (!el || typeof IntersectionObserver === 'undefined') { autoTriedRef.current = true; renderNow(); return }
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { autoTriedRef.current = true; io.disconnect(); renderNow() }
-    }, { rootMargin: '240px 0px' })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [state, props.code])
-  return (
-    <div ref={rootRef} className={C('dshwe-mm') + (fullSize ? ` ${C('dshwe-mm-full')}` : '')}>
-      <div className={C('dshwe-mm-bar')}>
-        <span className={C('dshwe-md-lang')}>mermaid</span>
-        {state === 'idle' ? (
-          <button type="button" className={C('dshwe-prevbtn')} onClick={renderNow}>{tr('mermaid.render')}</button>
-        ) : state === 'rendering' ? (
-          <span className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('mermaid.loading')}</span>
-        ) : state === 'ok' ? (
-          <span className={C('dshwe-mm-btns')}>
-            <button type="button" className={C('dshwe-prevbtn')} onClick={openZoom}>{tr('mermaid.zoom')}</button>
-            <button type="button" className={C('dshwe-prevbtn') + (fullSize ? ` ${C('dshwe-prevbtn-on')}` : '')} onClick={() => setFullSize((v) => !v)}>
-              {fullSize ? tr('mermaid.fit') : tr('mermaid.full')}
-            </button>
-            <button type="button" className={C('dshwe-prevbtn')} onClick={() => setShowSource((v) => !v)}>
-              {showSource ? tr('mermaid.diagram') : tr('mermaid.source')}
-            </button>
-          </span>
-        ) : (
-          <button type="button" className={C('dshwe-prevbtn')} onClick={renderNow}>{tr('mermaid.retry')}</button>
-        )}
-      </div>
-      {state === 'error' ? <div className={C('dshwe-note dshwe-note-err')}>{tr('mermaid.fail')}{errMsg}</div> : null}
-      <div ref={hostRef} className={C('dshwe-mm-svg')} style={{ display: (state === 'rendering' || state === 'ok') && !showSource ? undefined : 'none' }}
-        onClick={() => { if (state === 'ok' && !showSource) openZoom() }}
-        title={state === 'ok' && !showSource ? tr('mermaid.zoom') : undefined}>
-        <div ref={codeRef} className="mermaid">{props.code}</div>
-      </div>
-      {(state === 'idle' || state === 'error' || (state === 'ok' && showSource)) ? (
-        <pre className={C('dshwe-md-pre')}><code>{props.code}</code></pre>
-      ) : null}
-      {zoomed ? (
-        <ZoomOverlay onClose={() => setZoomed(false)}>
-          {zoomSvg !== '' ? <span className={C('dshwe-zoom-svg')} dangerouslySetInnerHTML={{ __html: zoomSvg }} /> : <pre className={C('dshwe-md-pre')}><code>{props.code}</code></pre>}
-        </ZoomOverlay>
-      ) : null}
-    </div>
-  )
-}
-/**
- * 裸 SVG 清洗后注入:剥 script/foreignObject、on* 事件属性、javascript: 链接,
- * 其余原样。清洗只删危险部分,不重写结构(保持原图外观);删空则回落源码文本。
- */
-export function sanitizeInlineSvg(raw: string): string {
-  let s = raw
-  s = s.replace(/<script[\s\S]*?<\/script\s*>/gi, '')
-  s = s.replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '')
-  s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-  s = s.replace(/\s(?:href|xlink:href)\s*=\s*("|')(?:\s*javascript:[^"']*)\1/gi, '')
-  s = s.replace(/\s(?:href|xlink:href)\s*=\s*javascript:[^\s>]*/gi, '')
-  return s.trim() === '' ? '' : s
-}
-
-/** 裸 SVG 块:清洗后在边框内注入(与 Mermaid/图片同框风格),点图放大看全文。 */
-export function InlineSvgBlock(props: { text: string }) {
-  const [zoomed, setZoomed] = useState(false)
-  const clean = sanitizeInlineSvg(props.text)
-  if (clean === '') return <pre className={C('dshwe-md-pre')}><code>{props.text}</code></pre>
-  return (
-    <div className={C('dshwe-md-imgblock')}>
-      <div className={C('dshwe-mm-svg')} onClick={() => setZoomed(true)} title={tr('md.image.zoom')} style={{ cursor: 'zoom-in' }}>
-        <span dangerouslySetInnerHTML={{ __html: clean }} />
-      </div>
-      {zoomed ? (
-        <ZoomOverlay onClose={() => setZoomed(false)}>
-          <span className={C('dshwe-zoom-svg')} dangerouslySetInnerHTML={{ __html: clean }} />
-        </ZoomOverlay>
-      ) : null}
-    </div>
-  )
-}
-
 /** 每会话 cwd 表(右栏接管按地址里的 sessionId 查根目录;每次 sessions 快照刷新全量重写)
 // Delegates to store (single source of truth, see src/client/store.ts) */
 const getSessionCwd = store.getSessionCwd
@@ -2499,7 +2233,6 @@ export function apply(ctx: CtxLike): void {
     )))
   }
 }
-
 
 
 
