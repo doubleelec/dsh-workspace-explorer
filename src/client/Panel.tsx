@@ -136,6 +136,25 @@ export function Panel(props: {
       dispatchPanel({ type: 'FOLLOW_CWD', root: cand })
     }
   }, [cwd, effRoot, dispatchPanel])
+  // 会话切换必须同步切换根 effect 的依赖:SESSION_CHANGED 若先运行但 FOLLOW_CWD
+  // 随后才改 root,React 会把两部分合并后只执行一轮根 effect,switchedSession
+  // 会被误判为 false(旧快照 sessionId 已被 SESSION_CHANGED 改成新会话)。
+  // 该同步 effect 声明在根 effect 之前,先把跟随状态和根迁到目标会话,再由
+  // 根 effect 按目标会话快照完成恢复/清空。
+  const prevSessionRootSyncRef = useRef(sessionId)
+  useEffect(() => {
+    if (prevSessionRootSyncRef.current !== sessionId) {
+      prevSessionRootSyncRef.current = sessionId
+      const cand = cwd ?? effRoot
+      if (cand !== null && cand !== undefined) {
+        if (panelRef.current.sessionId === sessionId && !panelRef.current.followSessionRoot && !sameRootPath(cand, panelRef.current.root ?? '')) {
+          // 外部预览已停用跟随:切会话仍必须回到目标会话 cwd,
+          // 否则根 effect 只看到 cwd 变化而误用本轮 switchedSession=false。
+          dispatchPanel({ type: 'FOLLOW_CWD', root: cand })
+        }
+      }
+    }
+  }, [sessionId, cwd, effRoot, dispatchPanel])
 
   const loadDir = useCallback(async (r: string, rel: string) => {
     setDirs((d) => ({ ...d, [rel]: { loading: true, error: null, entries: d[rel]?.entries ?? [], truncated: false } }))
@@ -179,25 +198,77 @@ export function Panel(props: {
     // 本轮 effect 视为"离开上一会话/根"的 cleanup 基准已由 prevSnapshot 捕获;
     // 会话切换时 SESSION_CHANGED 已清 previewRef,这里按目标会话快照重建决策。
     const switchedSession = prevSnapshot.sessionId !== sessionId
-    dispatchPanel({ type: 'ROOT_CHANGED', sessionId, root, workspaceRoot: cwd ?? effRoot ?? panelRef.current.workspaceRoot })
+    const workspaceRoot = cwd ?? effRoot ?? panelRef.current.workspaceRoot
+    dispatchPanel({ type: 'ROOT_CHANGED', sessionId, root, workspaceRoot })
     setDirs({}); setSelected(new Set()); setSelAnchor(null)
-    const browse = getSavedBrowse(sessionId, root)
+    // 恢复只读目标文件树根(workspaceRoot=cwd??effRoot)对应的会话桶。
+    // root 是渲染期的树根,在跨会话 transition 中可能仍为上一会话根;
+    // 若用它读桶会把 A 的外部预览恢复到 B。
+    const restoreRoot = workspaceRoot ?? root
+    const browse = getSavedBrowse(sessionId, restoreRoot)
     const restoredExpanded: Record<string, boolean> = {}
     for (const rel of browse.expanded) restoredExpanded[rel] = true
     setExpanded(restoredExpanded)
     setFilter(browse.filter)
-    void loadDir(root, '')
-    for (const rel of browse.expanded) { if (rel !== '') void loadDir(root, rel) }
+    void loadDir(restoreRoot, '')
+    for (const rel of browse.expanded) { if (rel !== '') void loadDir(restoreRoot, rel) }
     treeScrollRef.current = browse.treeScrollTop
     previewScrollRef.current = browse.previewScrollTop
     const raf = requestAnimationFrame(() => {
       if (treeRef.current) treeRef.current.scrollTop = browse.treeScrollTop
     })
+    // 同步给桥接引用当前根的 loadPreviewPage:effect 声明顺序为桥接更新在根
+    // effect 之前,新根首轮恢复若沿用桥就会按旧 root 发请求。此处显式更新,
+    // 使 restore-saved/open-pending 在同一 effect tick 内拿到当前根版本。
+    loadPreviewPageRef.current = async (entry, page, keepMode) => {
+      const currentRoot = panelRef.current.root
+      const tooLarge = (entry.size ?? 0) > WHOLE_MAX
+      const pRoot = rootFromEntryPath(entry.path, entry.rel, null) ?? currentRoot ?? ''
+      setPreview((prev) => ({
+        entry, loading: true, data: null, error: null, page,
+        mode: keepMode && prev?.entry.rel === entry.rel ? prev.mode : 'preview',
+        editContent: keepMode && prev?.entry.rel === entry.rel ? prev.editContent : '',
+        dirty: keepMode && prev?.entry.rel === entry.rel ? prev.dirty : false,
+        saving: false, saveError: null,
+      }))
+      try {
+        const res = tooLarge
+          ? await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, offset: page * 200, limit: 200 })
+          : await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, whole: true })
+        if (!res.ok) throw new Error(res.error ?? 'unknown')
+        setPreview((prev) => ({
+          entry, loading: false, data: res, error: null, page,
+          mode: prev?.entry.rel === entry.rel ? prev.mode : 'preview',
+          editContent: prev?.entry.rel === entry.rel ? prev.editContent : '',
+          dirty: prev?.entry.rel === entry.rel ? prev.dirty : false,
+          saving: false, saveError: null,
+        }))
+        const wantScroll = previewScrollRef.current
+        if (wantScroll > 0) {
+          requestAnimationFrame(() => {
+            if (previewScrollRef.current !== wantScroll) return
+            const inner = findPreviewScrollHost()
+            if (inner) inner.scrollTop = wantScroll
+            previewScrollRef.current = 0
+          })
+        }
+        return true
+      } catch (err) {
+        setPreview((prev) => ({
+          entry, loading: false, data: null, error: String((err as Error)?.message ?? err), page,
+          mode: prev?.entry.rel === entry.rel ? prev.mode : 'preview',
+          editContent: prev?.entry.rel === entry.rel ? prev.editContent : '',
+          dirty: prev?.entry.rel === entry.rel ? prev.dirty : false,
+          saving: false, saveError: null,
+        }))
+        return false
+      }
+    }
     const decision = decideRootRestore({
       sessionId,
-      root,
-      savedTab: getSavedTab(sessionId, root),
-      savedPreview: getSavedPreview(sessionId, root),
+      root: restoreRoot,
+      savedTab: getSavedTab(sessionId, restoreRoot),
+      savedPreview: getSavedPreview(sessionId, restoreRoot),
       pending: getLatestPreviewOpenRequest(),
       handledOpenSeq: panelRef.current.handledOpenSeq,
       currentPreview: switchedSession ? null : panelRef.current.previewRef,
@@ -214,9 +285,9 @@ export function Panel(props: {
         setHtmlView(getSavedHtmlView())
         void loadPreviewPageRef.current(effect.entry, 0).then((ok) => {
           if (!ok) {
-            dispatchPanel({ type: 'PREVIEW_LOAD_FAILED', sessionId, root, rel: effect.entry.rel })
+            dispatchPanel({ type: 'PREVIEW_LOAD_FAILED', sessionId, root: restoreRoot, rel: effect.entry.rel })
             /*clearSavedPreview(sessionId, root)*/
-            savePreviewTab(sessionId, root, 'files')
+            savePreviewTab(sessionId, restoreRoot, 'files')
             setPreview(null)
           }
         })
@@ -225,11 +296,17 @@ export function Panel(props: {
     if (decision.previewRef === null && decision.effects.every((e) => e.kind !== 'open-pending' && e.kind !== 'restore-saved')) {
       setPreview(null)
     }
-    setActiveRoot(root)
+    setActiveRoot(restoreRoot)
     return () => {
       cancelAnimationFrame(raf)
       // 用进入本轮前的快照持久化旧会话/旧根;浏览位置读展示镜像最新值。
-      persistPanelSnapshot(prevSnapshot)
+      // 但即时保存已可能写入更新状态:用离开时状态机中的 tab/preview
+      // 覆盖同一会话/根下的旧快照,避免 cleanup 把切换后打开的预览冲回 files/null。
+      const leaving = panelRef.current
+      const sameSessionRoot = leaving.sessionId === prevSnapshot.sessionId && leaving.root === prevSnapshot.root
+      persistPanelSnapshot(sameSessionRoot
+        ? { ...prevSnapshot, tab: leaving.tab, preview: leaving.previewRef }
+        : prevSnapshot)
       setActiveRoot(null)
     }
   }, [root, sessionId, loadDir, dispatchPanel, persistPanelSnapshot, cwd, effRoot])
@@ -274,7 +351,9 @@ export function Panel(props: {
     }))
     try {
       const tooLarge = (entry.size ?? 0) > WHOLE_MAX
-      const pRoot = rootFromEntryPath(entry.path, entry.rel, root) ?? ''
+      // entry.path 已由 savedPreview.root 构造;恢复外部文件时必须用该根,
+      // 不能退回当前文件树根。仅路径不齐的普通条目才回退为当前 root。
+      const pRoot = rootFromEntryPath(entry.path, entry.rel, null) ?? root ?? ''
       const res = tooLarge
         ? await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, offset: page * 200, limit: 200 })
         : await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, whole: true })
@@ -319,7 +398,9 @@ export function Panel(props: {
     saveHtmlView('rendered')
     const pRoot = rootFromEntryPath(entry.path, entry.rel, root)
     if (pRoot !== null) savePreviewRef(sessionId, pRoot, entry.rel, entry.name, entry.size)
-    setTab('preview')
+    // 同步状态机预览引用:后续根/会话 effect 的 cleanup 依赖它持久化当前会话,
+    // 只切 tab 会在 cleanup 中把刚打开的预览恢复为空。
+    dispatchPanel({ type: 'OPEN_PREVIEW', entry, previewRoot: pRoot, sessionId, root })
     savePreviewTab(sessionId, root, 'preview')
     // 手动打开新文件:清掉待恢复的预览滚动,新文件从顶部开始(恢复路径不经此处)
     previewScrollRef.current = 0
@@ -666,9 +747,8 @@ export function Panel(props: {
           spellCheck={false} />
       )
     } else if (mdRendered && mdView === 'rendered') {
-      // 放大内嵌图前把恢复记忆钉在当前 md 上:zoom 层关闭路径异常时重开也回到 md,
-      // 而不是被中途打开过的图片文件顶掉(放大本身不改 preview 状态,这是双保险)。
-      if (previewRootRender !== null) savePreviewRef(sessionId, previewRootRender, preview.entry.rel, preview.entry.name, preview.entry.size)
+      // 不在渲染中写 previewState:切会话的过渡渲染可能仍持有旧会话的 preview
+      // 对象,此时写入会把 A 的引用落入 B 的桶。恢复记忆在 openPreview/恢复时写。
       contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: previewRootRender ?? '', mdRel: preview.entry.rel })}</div>
     } else if (htmlRendered && htmlView === 'rendered') {
       // 简单 HTML 渲染:sandbox 空(禁脚本/同源/表单/顶层跳转)只做静态展示,无清洗器依赖
@@ -846,4 +926,3 @@ export function Panel(props: {
     </div>
   )
 }
-
