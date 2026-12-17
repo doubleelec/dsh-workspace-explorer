@@ -1,6 +1,9 @@
 # Ticket 02: Extract Panel State Machine
 
-## Status: claimed
+## Status: resolved
+
+## Answer
+Implemented in commit 5b2ec3d. Commands: `npx tsc --noEmit` (clean), `npx vitest run` (191 passed), `npm run build` (clean), `arch_engine.py check` (ALL CLEAR).
 
 ## Spec
 docs/efforts/client-refactor/spec.md
