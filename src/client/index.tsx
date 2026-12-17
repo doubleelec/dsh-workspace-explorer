@@ -46,8 +46,41 @@ import {
   WHOLE_MAX,
   type SidebarRightLike,
 } from './takeover'
-
-const MARKER = 'application/x-dsh-ws-file'
+import {
+  MARKER,
+  closeDrawer,
+  emitRoot,
+  fetchAllFiles,
+  fetchTreeText,
+  getActiveSessionId,
+  getBridge,
+  getCfg,
+  getEffectiveRoot,
+  getOpen,
+  getSessionCwd,
+  getWorkspacesSvc,
+  invalidateFileCache,
+  notifySessionCwds,
+  resetCfg,
+  setActiveCwd,
+  setActiveRoot,
+  setActiveSessionId,
+  setBridge,
+  setCfg,
+  setSessionCwd,
+  setSessionsCwdRoot,
+  setWorkspacesSvc,
+  subscribeCfg,
+  subscribeSessionCwds,
+  syncHostCfg,
+  useActiveCwd,
+  useActiveSessionId,
+  useCwdVersion,
+  useEffectiveRoot,
+  useTakeoverCfg,
+  type FlatFile,
+  type WorkspacesSvcLike,
+} from './workspace'
 
 import { DICTS, NS, tr, rebindLocale, makeLocaleTr } from './i18n'
 
@@ -56,49 +89,9 @@ interface LocaleLike {
   bind(ns: string): (key: string) => string
 }
 
-/** workspaces 服务(与动态版一致:pickDirectory 弹出目录选择,create 注册新工作区)。 */
-interface WorkspacesSvcLike {
-  pickDirectory(): Promise<string | null>
-  create(p: { path: string }): Promise<{ path: string }>
-}
-let workspacesSvc: WorkspacesSvcLike | null = null
-
-// ---------- 运行期配置(内存级;面板设置 Tab 与 DSH 设置页共享) ----------
-const NOISE = ['.git', 'node_modules', '__pycache__', '.venv', 'venv', '.pytest_cache', '.ruff_cache', '.mypy_cache', 'dist', 'build', '.next', '.nuxt', 'coverage', '.idea', 'target']
-// Re-export cfg types and accessors from store (single source of truth)
-type WsCfg = store.WsCfg
-const getCfg = store.getCfg
-const setCfg = (patch: Partial<WsCfg>): void => { store.setCfg(patch); syncHostCfg() }
-const resetCfg = (): void => { store.resetCfg(); syncHostCfg() }
-const subscribeCfg = store.subscribeCfg
-const notifyCfg = store.notifyCfg
-const syncHostCfg = (): void => {
-  void api<ConfigResult>('config', { ignore: getCfg().hideNoise ? NOISE.slice() : [] }).catch(() => {})
-}
-syncHostCfg()
-
-// ---------- 目录树文本(目录拖拽 / 多选批量插入共用) ----------
-async function fetchTreeText(root: string, rel: string, depth = 3): Promise<string | null> {
-  try {
-    const res = await api<TreeResult>('tree', { root, rel, depth })
-    if (!res.ok || !res.entries) { console.warn('ws-tree.tree failed', res.error); return null }
-    return formatTreeBlock(res.name ?? basename(root), res.entries, res.truncated === true)
-  } catch (err) {
-    console.warn('ws-tree.tree failed', String((err as Error)?.message ?? err))
-    return null
-  }
-}
-
 import { MdImageBlock, renderMdInline, renderMdBlocks, type MdRenderCtx } from './mdRender'
 import { measurePopup, measureFullscreen, measureDefaultWidth, measureTitlebarHeight, viewportHeight, pickVisible, queryComposer, queryConvCol, queryHeader, rectOf, isVisibleRect } from './hostDom'
 import { FOLDER_D, GLYPHS, FILE_META, DEFAULT_META, FolderSvg, FileSvg, ChevronSvg, TabFolderSvg, GearSvg, iconFor } from './icons'
-/** 每会话 cwd 表(右栏接管按地址里的 sessionId 查根目录;每次 sessions 快照刷新全量重写)
-// Delegates to store (single source of truth, see src/client/store.ts) */
-const getSessionCwd = store.getSessionCwd
-const setSessionCwd = store.setSessionCwd
-const notifySessionCwds = store.notifySessionCwds
-const subscribeSessionCwds = store.subscribeSessionCwds
-
 // ---------- 右栏接管 tab(extension 档接管内置 kind:会话里点文件经选型转交弹窗预览页) ----------
 // 宿主选型:tab 注册表按档位 extension > builtin > fallback 排名(内置 text 是
 // fallback、与任何档都不共存;changes-review 是 builtin)。因此接管必须走
@@ -120,11 +113,6 @@ interface TabPropsLike {
   useResource?: <P extends string>(address: string) => { status?: string; value?: { version?: string; absolutePath?: string } | undefined }
   sessionId?: string
 }
-
-/** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
-const useCwdVersion = store.useCwdVersion
-
-const useTakeoverCfg = store.useTakeoverCfg
 
 interface TabState {
   loading: boolean
@@ -257,7 +245,7 @@ function FileTabBody(props: TabPropsLike) {
     handedOffRef.current = handoffKey
     hideSidebarColumn()
     requestPreviewOpen(t.root, t.rel, basename(t.rel))
-    setOpen(true)
+    store.setOpen(true)
     closeTabAfterHandoff(tabActionsRef.current?.close)
     collapseSidebarIfExpanded()
   }, [targetKey, revision, lineParam])
@@ -518,77 +506,6 @@ function FileTabBody(props: TabPropsLike) {
 
 // ---------- 共享状态(面板开关 / 输入桥) ----------
 // Delegates to store (single source of truth)
-const getOpen = store.getOpen
-const setOpen = store.setOpen
-const subscribeOpen = store.subscribeOpen
-// 关闭弹窗
-const closeDrawer = (): void => { setOpen(false) }
-
-// 动态测量弹窗区域:默认几何 = 顶部盖住 header 胶囊、底部盖住输入框上部,
-// 宽度取会话列宽 55%(略过半)。窗口/header/composer 变化时实时更新
-// 根因:高度 = composer 顶部 − header 底部 − 16,输入框多行变高、手机键盘弹起
-// (visualViewport 缩小)、会话切换后旧监听没更新都会让它变矮;旧下限 200 被
-// 头部+搜索框(~150px)吃完就只剩几行。数学部分抽到 popupLayout.ts 做单测。
-// ---------- 视口高度:移动端键盘弹起时 visualViewport.height 缩小,innerHeight 不变——取小者 ----------
-// Delegates to store
-const setBridge = store.setBridge
-const getBridge = store.getBridge
-
-// ---------- @ 触发源:工作区文件搜索 ----------
-type FlatFile = store.FlatFile
-
-/** 当前工作区根目录(Panel 打开/切换时同步;也可由 apply() 通过 sessions 服务自动推导)
-// Delegates to store */
-const setActiveRoot = (r: string | null): void => {
-  const prev = store.getActiveWorkspaceRoot()
-  if (r !== prev) {
-    store.setActiveWorkspaceRoot(r)
-    if (r !== null) invalidateFileCache() // 根目录变化时清除文件缓存
-  }
-}
-
-/** 从 sessions 服务自动推导工作区根目录(面板未打开时的 fallback) */
-const setSessionsCwdRoot = store.setSessionsCwdRoot
-
-/** 当前会话的 cwd(用于 @ 引用格式化:判断是否可用相对路径) */
-const setActiveCwd = store.setActiveCwd
-
-/** 当前会话 id(mainView 行;预览记忆按它分桶,切会话各恢复各的) */
-const setActiveSessionId = store.setActiveSessionId
-const getActiveSessionId = store.getActiveSessionId
-const useActiveSessionId = store.useActiveSessionId
-const emitRoot = store.emitRoot
-const getEffectiveRoot = (): string | null => store.getActiveWorkspaceRoot() ?? store.getSessionsCwdRoot()
-const useEffectiveRoot = store.useEffectiveRoot
-const useActiveCwd = store.useActiveCwd
-
-/** 文件列表缓存:root → files (delegates to store) */
-async function fetchAllFiles(root: string): Promise<FlatFile[]> {
-  const cache = store.getFileCache()
-  if (cache.root === root && cache.files.length > 0) return cache.files
-  if (cache.promise) return cache.promise
-  const promise = (async () => {
-    try {
-      const res = await api<TreeResult>('tree', { root, rel: '', depth: 10, maxEntries: 5000 })
-      if (!res.ok || !res.entries) return []
-      const files: FlatFile[] = res.entries.map((e) => ({
-        rel: e.rel, name: e.name, type: e.type,
-        path: root.replace(/\/+$/, '') + '/' + e.rel,
-      }))
-      store.setFileCache({ root, files })
-      return files
-    } catch {
-      return []
-    } finally {
-      store.setFileCache({ promise: null })
-    }
-  })()
-  store.setFileCache({ promise })
-  return promise
-}
-
-function invalidateFileCache(): void { store.setFileCache({ root: null, files: [] }) }
-
 // ---------- 右侧面板(顶部 Tab:文件 / 设置) ----------
 // 注意:DSH 0.2 起 slot 传空 props,不再注入 useSessions/useWorkspaces;
 // root/cwd 改经 useEffectiveRoot()/useActiveCwd() 从 cordis 服务订阅。
@@ -968,11 +885,11 @@ function Panel(props: {
   }
 
   const addWorkspace = async (): Promise<void> => {
-    if (!workspacesSvc) return
+    if (!getWorkspacesSvc()) return
     try {
-      const p = await workspacesSvc.pickDirectory()
+      const svc = getWorkspacesSvc(); if (!svc) return; const p = await svc.pickDirectory()
       if (!p) return
-      await workspacesSvc.create({ path: p })
+      if (!svc) return; await svc.create({ path: p })
       // root 跟随会话 cwd:新建后等用户切会话,面板自动跟过去,不再手动 setRoot
     } catch (err) {
       console.warn('addWorkspace failed', String((err as Error)?.message ?? err))
@@ -1662,7 +1579,7 @@ export function apply(ctx: CtxLike): void {
   setSidebarRightSvc((ctx.get('sidebarRight') as SidebarRightLike | undefined) ?? null)
   const slots = ctx.get('slots') as SlotsLike | undefined
   if (slots === undefined) return
-  workspacesSvc = (ctx.get('workspaces') as WorkspacesSvcLike | undefined) ?? null
+  setWorkspacesSvc((ctx.get('workspaces') as WorkspacesSvcLike | undefined) ?? null)
   const locale = ctx.get('locale') as LocaleLike | undefined
   if (locale !== undefined) {
     try {
@@ -1988,6 +1905,5 @@ export function apply(ctx: CtxLike): void {
     )))
   }
 }
-
 
 
