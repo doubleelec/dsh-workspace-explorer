@@ -6,108 +6,54 @@
  * 通过 /dsh-we/api/* JSON 路由调用 Host(list / peek / config)。
  * 浏览器 bundle(src/client/index.tsx → lib/client.js,__ModuleLoader__ 格式)。
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { createPortal, flushSync } from 'react-dom'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
-import { basename, basenameOfAddress, changedFileRelLocal, changesDiffUrl, changesSummaryUrl, displayPath, extOf, fmtSize, formatTreeBlock, isAbsoluteFsPath, isChangesDiffLike, isChangesSummaryLike, isExternalEmbeddedSrc, mediaFileUrl, mediaTypeOf, normalizeAbsPath, pageForLine, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress, relFromAbs, resolveEmbeddedMediaRel, rootFromEntryPath, sameRootPath, sessionFileAddressLocal, splitAbsDirBase, visibleEntries } from './format'
-import type { ChangedFileLike, ChangesDiffLike } from './format'
-import { isMarkdownFile, parseMarkdown } from './markdown'
-import type { MdInline, MdNode } from './markdown'
-import { isMermaidLang } from './mermaid'
-import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, parseTitlebarHeight, saveManualHeight, saveManualWidth } from './popupLayout'
-import pkg from '../../package.json'
-import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
-import { isHtmlFile } from './html'
-import * as store from './store'
-import { decideRootRestore, initialPanelState, panelReducer, snapshotForPersist, type PanelAction, type PanelEffect, type PanelState, type PanelTransition } from './panelReducer'
-import { DiffHunks } from './reviewDiff'
-import { SettingsView } from './SettingsView'
-import { DockBridge, insertAtCaret, type InputActionsLike } from './DockBridge'
-import { HeaderAction } from './HeaderAction'
-import { api } from './hostApi'
-import { C } from './styles'
-import type { ConfigResult, ListResult, PeekResult, TreeResult, WsEntry } from './types'
-import { MediaPreview } from './MediaPreview'
-import { ReviewTabBody } from './ReviewTabBody'
-import { FileTabBody, type TabPropsLike } from './FileTabBody'
-import { DrawerRoot } from './DrawerRoot'
-import {
-  closeTabAfterHandoff,
-  collapseSidebarIfExpanded,
-  FILE_FALLBACK_KIND,
-  FILE_TAB_ID,
-  hideSidebarColumn,
-  getSidebarRightSvc,
-  isOwnTab,
-  PAGE_SIZE,
-  resolveTakeoverTarget,
-  REVIEW_FALLBACK_KIND,
-  REVIEW_TAB_ID,
-  setSidebarRightSvc,
-  showSidebarColumn,
-  WHOLE_MAX,
-  type SidebarRightLike,
-} from './takeover'
-import {
-  MARKER,
-  closeDrawer,
-  emitRoot,
-  fetchAllFiles,
-  fetchTreeText,
-  getActiveSessionId,
-  getBridge,
-  getCfg,
-  getEffectiveRoot,
-  getOpen,
-  getSessionCwd,
-  getWorkspacesSvc,
-  invalidateFileCache,
-  notifySessionCwds,
-  resetCfg,
-  setActiveCwd,
-  setActiveRoot,
-  setActiveSessionId,
-  setBridge,
-  setCfg,
-  setSessionCwd,
-  setSessionsCwdRoot,
-  setWorkspacesSvc,
-  subscribeCfg,
-  subscribeSessionCwds,
-  syncHostCfg,
-  useActiveCwd,
-  useActiveSessionId,
-  useCwdVersion,
-  useEffectiveRoot,
-  useTakeoverCfg,
-  type FlatFile,
-  type WorkspacesSvcLike,
-} from './workspace'
-
-import { DICTS, NS, tr, rebindLocale, makeLocaleTr } from './i18n'
-
-interface LocaleLike {
-  register(ns: string, locale: string, dict: Record<string, string>): () => void
-  bind(ns: string): (key: string) => string
-}
-
-import { MdImageBlock, renderMdInline, renderMdBlocks, type MdRenderCtx } from './mdRender'
-import { measurePopup, measureFullscreen, measureDefaultWidth, measureTitlebarHeight, viewportHeight, pickVisible, queryComposer, queryConvCol, queryHeader, rectOf, isVisibleRect } from './hostDom'
-import { FOLDER_D, GLYPHS, FILE_META, DEFAULT_META, FolderSvg, FileSvg, ChevronSvg, TabFolderSvg, GearSvg, iconFor } from './icons'
-// ---------- 右栏接管 tab(extension 档接管内置 kind:会话里点文件经选型转交弹窗预览页) ----------
-// 宿主选型:tab 注册表按档位 extension > builtin > fallback 排名(内置 text 是
-// fallback、与任何档都不共存;changes-review 是 builtin)。因此接管必须走
-// 插件私有 kind + extension 档:私有 kind 不与内置共存规则冲突,靠档位压过
-// 内置 fallback/builtin 选型胜出;开关(canOpen)关闭时内置定义自动恢复。
-// (桌面端 0.3.0-rc.2 实测:以同名 text + extension 注册会被注册表以
-//  "tab kind already registered" 拒绝,接管永远落不到本插件。)
-// 正文(FileTabBody)挂载后把文件转交到弹窗「预览」页(requestPreviewOpen)并关掉
-// 右侧栏标签;解析失败/会话根目录未知时保留正文兜底渲染,不依赖宿主 Remote 读文件接口。
-// ---------- 共享状态(面板开关 / 输入桥) ----------
-// Delegates to store (single source of truth)
-// ---------- i18n / 入口 ----------
-
-interface SlotsLike {
+ import { basenameOfAddress, displayPath, parseAbsoluteFileAddress, parseChangesReviewAddress, parseSessionFileAddress } from './format'
+ import * as store from './store'
+ import { SettingsView } from './SettingsView'
+ import { DockBridge, insertAtCaret, type InputActionsLike } from './DockBridge'
+ import { HeaderAction } from './HeaderAction'
+ import { C } from './styles'
+ import { ReviewTabBody } from './ReviewTabBody'
+ import { FileTabBody, type TabPropsLike } from './FileTabBody'
+ import { DrawerRoot } from './DrawerRoot'
+ import {
+   FILE_FALLBACK_KIND,
+   FILE_TAB_ID,
+   hideSidebarColumn,
+   getSidebarRightSvc,
+   isOwnTab,
+   REVIEW_FALLBACK_KIND,
+   REVIEW_TAB_ID,
+   setSidebarRightSvc,
+   showSidebarColumn,
+   type SidebarRightLike,
+ } from './takeover'
+ import {
+   emitRoot,
+   fetchAllFiles,
+   getCfg,
+   getEffectiveRoot,
+   notifySessionCwds,
+   resetCfg,
+   setActiveCwd,
+   setActiveSessionId,
+   setBridge,
+   setCfg,
+   setSessionCwd,
+   setWorkspacesSvc,
+   subscribeCfg,
+   syncHostCfg,
+   type WorkspacesSvcLike,
+ } from './workspace'
+ 
+ import { DICTS, NS, tr, rebindLocale, makeLocaleTr } from './i18n'
+ 
+ interface LocaleLike {
+   register(ns: string, locale: string, dict: Record<string, string>): () => void
+   bind(ns: string): (key: string) => string
+ }
+ 
+ interface SlotsLike {
   inject(name: string, fn: () => unknown): () => void
   register(options: { name: string; id?: string; key?: string; order?: number; label?: string | (() => string) }, component: (props: never) => React.ReactNode): unknown
 }
@@ -462,7 +408,6 @@ export function apply(ctx: CtxLike): void {
     )))
   }
 }
-
 
 
 

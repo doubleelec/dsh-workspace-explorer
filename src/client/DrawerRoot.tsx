@@ -19,7 +19,7 @@ import { MARKER, closeDrawer, getBridge, getCfg, getEffectiveRoot, getOpen } fro
 // ---------- 弹窗根:浮动面板,位于顶部 header 与输入框之间,带展开/收起动画 ----------
 // 注意:同 Panel,DSH 0.2 起 slot 传空 props,此处不再声明/透传 use* 注入。
 export function DrawerRoot() {
-  const [on, setOn] = useState(getOpen())
+  const [on] = useState(getOpen())
   const [shown, setShown] = useState(getOpen())
   const [closing, setClosing] = useState(false)
   const [rect, setRect] = useState({ top: 48, height: 480 })

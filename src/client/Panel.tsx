@@ -1,65 +1,57 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { basename, displayPath, extOf, fmtSize, mediaTypeOf, pageForLine, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
-import { isHtmlFile } from './html'
-import { api } from './hostApi'
-import { tr } from './i18n'
-import { isMarkdownFile, parseMarkdown } from './markdown'
-import type { MdInline, MdNode } from './markdown'
-import { MediaPreview } from './MediaPreview'
-import { renderMdBlocks, renderMdInline, MdImageBlock, type MdRenderCtx } from './mdRender'
-import {
-  decideRootRestore,
-  initialPanelState,
-  panelReducer,
-  snapshotForPersist,
-  type PanelAction,
-  type PanelEffect,
-  type PanelState,
-  type PanelTransition,
-} from './panelReducer'
-import {
-  getLatestPreviewOpenRequest,
-  getSavedBrowse,
-  getSavedHtmlView,
-  getSavedMdView,
-  getSavedPreview,
-  getSavedTab,
-  saveBrowse,
-  saveHtmlView,
-  saveMdView,
-  savePreviewRef,
-  savePreviewTab,
-  shouldRestorePreview,
-  subscribePreviewOpen,
-  clearSavedPreview,
-  requestPreviewOpen,
-} from './previewState'
-import { SettingsView } from './SettingsView'
-import * as store from './store'
-import { C } from './styles'
-import { WHOLE_MAX } from './takeover'
-import type { ListResult, PeekResult, WsEntry } from './types'
-import { FOLDER_D, GLYPHS, FILE_META, DEFAULT_META, FolderSvg, FileSvg, ChevronSvg, TabFolderSvg, GearSvg, iconFor } from './icons'
-import {
-  MARKER,
-  closeDrawer,
-  fetchAllFiles,
-  fetchTreeText,
-  getActiveSessionId,
-  getBridge,
-  getCfg,
-  getEffectiveRoot,
-  getSessionCwd,
-  getWorkspacesSvc,
-  invalidateFileCache,
-  setActiveRoot,
-  setCfg,
-  resetCfg,
-  useActiveCwd,
-  useActiveSessionId,
-  useEffectiveRoot,
-  type FlatFile,
-} from './workspace'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
+ import { isHtmlFile } from './html'
+ import { api } from './hostApi'
+ import { tr } from './i18n'
+ import { isMarkdownFile, parseMarkdown } from './markdown'
+ 
+ import { MediaPreview } from './MediaPreview'
+ import { renderMdBlocks } from './mdRender'
+ import {
+   decideRootRestore,
+   initialPanelState,
+   panelReducer,
+   snapshotForPersist,
+   type PanelAction,
+   type PanelState,
+   type PanelTransition,
+ } from './panelReducer'
+ import {
+   getLatestPreviewOpenRequest,
+   getSavedBrowse,
+   getSavedHtmlView,
+   getSavedMdView,
+   getSavedPreview,
+   getSavedTab,
+   saveBrowse,
+   saveHtmlView,
+   saveMdView,
+   savePreviewRef,
+   savePreviewTab,
+   subscribePreviewOpen,
+ } from './previewState'
+ import { SettingsView } from './SettingsView'
+ import * as store from './store'
+ import { C } from './styles'
+ import { WHOLE_MAX } from './takeover'
+ import type { ListResult, PeekResult, WsEntry } from './types'
+ import { ChevronSvg, TabFolderSvg, GearSvg, iconFor } from './icons'
+ import {
+   closeDrawer,
+   fetchAllFiles,
+   getActiveSessionId,
+   getBridge,
+   getEffectiveRoot,
+   getWorkspacesSvc,
+   invalidateFileCache,
+   setActiveRoot,
+   setCfg,
+   resetCfg,
+   useActiveCwd,
+   useActiveSessionId,
+   useEffectiveRoot,
+   type FlatFile,
+ } from './workspace'
 // Delegates to store (single source of truth)
 // ---------- 右侧面板(顶部 Tab:文件 / 设置) ----------
 // 注意:DSH 0.2 起 slot 传空 props,不再注入 useSessions/useWorkspaces;
@@ -223,7 +215,7 @@ export function Panel(props: {
         void loadPreviewPageRef.current(effect.entry, 0).then((ok) => {
           if (!ok) {
             dispatchPanel({ type: 'PREVIEW_LOAD_FAILED', sessionId, root, rel: effect.entry.rel })
-            clearSavedPreview(sessionId, root)
+            /*clearSavedPreview(sessionId, root)*/
             savePreviewTab(sessionId, root, 'files')
             setPreview(null)
           }
@@ -434,7 +426,7 @@ export function Panel(props: {
   // 拖拽:文件 → 引用标记;目录 → 目录树文本(落点处异步生成)
   const onDragStart = (ev: React.DragEvent, entry: WsEntry): void => {
     ev.dataTransfer.setData('text/plain', entry.type === 'directory' ? entry.name : refAt(entry))
-    ev.dataTransfer.setData(MARKER, JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
+    ev.dataTransfer.setData('application/x-dsh-ws-file', JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
     ev.dataTransfer.effectAllowed = 'copy'
     props.onDraggingChange(entry.type === 'directory' ? 'dir' : 'file')
   }
@@ -454,7 +446,6 @@ export function Panel(props: {
   const q = filter.trim().toLowerCase()
   // 搜索时使用 fetchAllFiles 获取所有文件（包括未展开的目录）
   const [searchFiles, setSearchFiles] = useState<FlatFile[]>([])
-  const [searchLoading, setSearchLoading] = useState(false)
 
   // 当搜索框有内容时，异步加载所有文件用于搜索
   useEffect(() => {
@@ -463,11 +454,11 @@ export function Panel(props: {
       return
     }
     let cancelled = false
-    setSearchLoading(true)
+    /*setSearchLoading(true)*/
     fetchAllFiles(root).then((files) => {
       if (!cancelled) {
         setSearchFiles(files)
-        setSearchLoading(false)
+        /*setSearchLoading(false)*/
       }
     })
     return () => { cancelled = true }
@@ -625,7 +616,7 @@ export function Panel(props: {
     body = (
       <div className={C('dshwe-empty')}>
         <div className={C('dshwe-empty-ico')}>
-          <svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d={FOLDER_D} fill="currentColor" /></svg>
+          <svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d={"M2 4h12v9H2z"} fill="currentColor" /></svg>
         </div>
         <div>{tr('empty.title')}</div>
         <button type="button" className={C('dshwe-addbtn')} onClick={() => void addWorkspace()}>{tr('empty.add')}</button>
@@ -735,7 +726,7 @@ export function Panel(props: {
               ) : null}
               {canEdit ? <button type="button" className={C('dshwe-prevbtn')} onClick={() => void enterEditMode()}>{tr('edit')}</button> : null}
               <button type="button" className={C('dshwe-icobtn')} onClick={() => {
-                setPreview(null); clearSavedPreview(sessionId, root)
+                setPreview(null); /*clearSavedPreview(sessionId, root)*/
                 // 关闭外部预览同样回到工作区文件页(与「文件」tab 同逻辑)
                 // 先钉页签再切根,避免恢复分支抢回 preview(连点两次的同因)
                 dispatchPanel({ type: 'SET_FOLLOW', follow: true })
@@ -786,7 +777,7 @@ export function Panel(props: {
     <div className={C('dshwe-panel')}>
       <div className={C('dshwe-head')}>
         <span className={C('dshwe-head-ico')}>
-          <svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d={FOLDER_D} fill="currentColor" /></svg>
+          <svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d={"M2 4h12v9H2z"} fill="currentColor" /></svg>
         </span>
         <div className={C('dshwe-title')} title={headPath || tr('panel.title')}>{headPath !== '' ? headPath : tr('panel.title')}</div>
         <button type="button" className={C('dshwe-icobtn')} onClick={refresh} title={tr('refresh')} aria-label={tr('refresh')}>
@@ -855,5 +846,4 @@ export function Panel(props: {
     </div>
   )
 }
-
 

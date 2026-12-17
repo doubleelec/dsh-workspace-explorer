@@ -1,4 +1,4 @@
-import { autoPopupTop, autoPopupBottom, autoPopupHeight, autoPopupWidth, clampPopupHeight, clampPopupWidth, clampStoredHeight, clampStoredWidth, loadManualHeight, loadManualWidth, parseTitlebarHeight, saveManualHeight, saveManualWidth } from './popupLayout'
+import { autoPopupTop, autoPopupBottom, autoPopupHeight, autoPopupWidth, clampPopupWidth, parseTitlebarHeight } from './popupLayout'
 export const viewportHeight = (): number => Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight)
 export const measurePopup = (): { top: number; height: number } => {
   const vh = viewportHeight()
@@ -128,7 +128,6 @@ export const queryConvCol = (header: Element | null): Element | null => {
 }
 export const queryHeader = (): Element | null =>
   pickVisible('[data-slot="conversation.session.header"]')
-
 
 
 
