@@ -456,7 +456,7 @@ function MermaidBlock(props: { code: string; idKey: string }) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const codeRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const renderNow = (): void => {
+  const renderNow = useCallback((): void => {
     setErrMsg('')
     // 时序修复:此前先 setState('loading') 再等一帧、写内容后零等待就 run,
     // htmlLabels 的 foreignObject 尚未排版,dagre 读到零尺寸,边路由报
@@ -497,7 +497,7 @@ function MermaidBlock(props: { code: string; idKey: string }) {
         setState('ok')
       })
       .catch((err) => { setErrMsg(String((err as Error)?.message ?? err)); setState('error') })
-  }
+  }, [props.code])
   // 放大:把已渲染的 svg 整段 outerHTML 克隆进全屏层(零尺寸回落源码),不二次
   // 走 mermaid.run。cloneZoomSvg 原样返回——节点定位/label 排版大量靠内联
   // style,剥 style(0.13.11)会当场乱套;根 width/height 原样保留,由放大层
@@ -523,7 +523,6 @@ function MermaidBlock(props: { code: string; idKey: string }) {
     }, { rootMargin: '240px 0px' })
     io.observe(el)
     return () => io.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, props.code])
   return (
     <div ref={rootRef} className={C('dshwe-mm') + (fullSize ? ` ${C('dshwe-mm-full')}` : '')}>
@@ -801,9 +800,8 @@ function FileTabBody(props: TabPropsLike) {
   const liveVersion = res?.value?.version
 
   const target = useMemo(
-    () => resolveTakeoverTarget(contentId, sessionId, getSessionCwd),
-    // cwdVersion 变化时重算(getSessionCwd 读取的外置表不在依赖里)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // cwdVersion 变化时重算(getSessionCwd 读取的外置表不在依赖里,cwdVersion 作触发令牌)
+    () => { void cwdVersion; return resolveTakeoverTarget(contentId, sessionId, getSessionCwd) },
     [contentId, sessionId, cwdVersion],
   )
   const targetKey = 'root' in target ? `${target.root}\n${target.rel}` : `err:${target.error}`
@@ -827,6 +825,15 @@ function FileTabBody(props: TabPropsLike) {
   stateRef.current = state
   const autoRefreshRef = useRef(autoRefresh)
   autoRefreshRef.current = autoRefresh
+  // effects 经 ref 读最新 target/tabActions/load,deps 只保留原触发键(targetKey/revision 等),
+  // 避免把对象身份当 deps 导致额外重载/重复转交(Ticket 03 honest-deps)。
+  const targetRef = useRef(target)
+  targetRef.current = target
+  const tabActionsRef = useRef(tabActions)
+  tabActionsRef.current = tabActions
+  const loadRef = useRef<(root: string, rel: string, page: number, keepMode?: boolean, via?: 'init' | 'reload') => Promise<void>>(async () => {})
+  const liveVersionRef = useRef(liveVersion)
+  liveVersionRef.current = liveVersion
   const seenLineRef = useRef<{ revision: number; line: number | undefined }>({ revision: -1, line: undefined })
   const scrollingRef = useRef(false)
 
@@ -874,8 +881,8 @@ function FileTabBody(props: TabPropsLike) {
         version: liveVersion ?? prev.version,
       }))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signal, liveVersion])
+  loadRef.current = load
 
   // 接管转交:选型命中后本正文只做一次转交——把文件送进插件弹窗的「预览」页
   // 并打开弹窗,随后关掉本右侧栏标签;转交失败(解析不了/会话根目录未知)时
@@ -885,27 +892,27 @@ function FileTabBody(props: TabPropsLike) {
   // 布局阶段转交:在浏览器绘制出右侧栏标签之前就请求转交、关标签并收起整列,
   // 用户看不到侧边栏弹出(标签在宿主选型时必然先创建,此处赶在首帧绘制前关掉)。
   useLayoutEffect(() => {
-    if (!('root' in target)) return
-    const handoffKey = `${target.root}\n${target.rel}\n${revision}\n${lineParam ?? ''}`
+    const t = targetRef.current
+    if (!('root' in t)) return
+    const handoffKey = `${t.root}\n${t.rel}\n${revision}\n${lineParam ?? ''}`
     if (handedOffRef.current === handoffKey) return
     handedOffRef.current = handoffKey
     hideSidebarColumn()
-    requestPreviewOpen(target.root, target.rel, basename(target.rel))
+    requestPreviewOpen(t.root, t.rel, basename(t.rel))
     setOpen(true)
-    closeTabAfterHandoff(tabActions?.close)
+    closeTabAfterHandoff(tabActionsRef.current?.close)
     collapseSidebarIfExpanded()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey, revision, lineParam])
 
   // 首次/地址变化:读文件(行号参数决定起始页);同一 revision 的后续 effect 不再重复标记,
   // 定位 effect 等数据到齐后自己滚动(仅当目标行不在预加载的那一页时才另读一页)
   useEffect(() => {
-    if (!('root' in target)) return
+    const t = targetRef.current
+    if (!('root' in t)) return
     if (seenLineRef.current.revision !== revision || seenLineRef.current.line !== lineParam) {
       seenLineRef.current = { revision: -1, line: lineParam }
     }
-    void load(target.root, target.rel, pageForLine(lineParam ?? 1, PAGE_SIZE))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void loadRef.current(t.root, t.rel, pageForLine(lineParam ?? 1, PAGE_SIZE))
   }, [targetKey, revision])
 
   // 行号定位:数据到齐后滚动到目标行并高亮数秒
@@ -918,7 +925,8 @@ function FileTabBody(props: TabPropsLike) {
     if (line === undefined || line <= 0) return
     const page = Math.floor((line - 1) / PAGE_SIZE)
     if (page !== state.page) {
-      if ('root' in target) void load(target.root, target.rel, page)
+      const t = targetRef.current
+      if ('root' in t) void loadRef.current(t.root, t.rel, page)
       return
     }
     const startLine = state.data.startLine ?? state.page * PAGE_SIZE
@@ -939,7 +947,6 @@ function FileTabBody(props: TabPropsLike) {
         window.setTimeout(() => { delete el.dataset.dshweLine }, 3000)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.data, state.loading, state.error, state.mode, revision, lineParam, targetKey])
 
   // 文件变更:version 变化 → 自动重载(预览态)或只提醒(编辑未保存)
@@ -956,20 +963,20 @@ function FileTabBody(props: TabPropsLike) {
       return
     }
     if (autoRefreshRef.current) {
-      if ('root' in target) void load(target.root, target.rel, cur.page, false, 'reload')
+      const t = targetRef.current
+      if ('root' in t) void loadRef.current(t.root, t.rel, cur.page, false, 'reload')
     } else {
       setState((prev) => ({ ...prev, changed: true, version: liveVersion }))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveVersion, targetKey])
 
   // 刷新命令(标题栏刷新快捷键)
   useEffect(() => {
-    if (!tabActions?.bindCommands) return
-    return tabActions.bindCommands({
-      refresh: () => { if ('root' in target) void load(target.root, target.rel, stateRef.current.page, false, 'reload') },
+    const acts = tabActionsRef.current
+    if (!acts?.bindCommands) return
+    return acts.bindCommands({
+      refresh: () => { const t = targetRef.current; if ('root' in t) void loadRef.current(t.root, t.rel, stateRef.current.page, false, 'reload') },
     }) as () => void
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabActions, targetKey])
 
   const reloadNow = (): void => {
@@ -1177,14 +1184,14 @@ function ReviewTabBody(props: {
   sessionId?: string
   tabActions?: { bindCommands?: (c: { refresh?: () => void }) => unknown; openResource?: (address: string, options?: { params?: { line?: number } }) => void; close?: () => void }
 }) {
-  const { coords, sessionId, tabActions } = props
+  const { coords, sessionId, tabActions, revision } = props
   const activeSessionId = sessionId ?? coords.sessionId
   const [st, setSt] = useState<ReviewFileState>({ summary: null, summaryErr: null, index: 0, split: true, wrap: false, diff: null, diffErr: null, loading: true })
   const navIndex = typeof props.navParams?.index === 'number' && Number.isSafeInteger(props.navParams.index) && props.navParams.index >= 0 ? props.navParams.index : undefined
   const stRef = useRef(st)
   stRef.current = st
   const loadedRef = useRef<string>('')
-  const loadSeq = (seq: number, index: number, force = false): void => {
+  const loadSeq = useCallback((seq: number, index: number, force = false): void => {
     const key = `${coords.sessionId}/${seq}/${index}`
     if (!force && loadedRef.current === key) return
     loadedRef.current = key
@@ -1203,21 +1210,19 @@ function ReviewTabBody(props: {
         setSt((prev) => ({ ...prev, loading: false, summaryErr: String((err as Error)?.message ?? err) }))
       }
     })()
-  }
+  }, [coords.sessionId])
   useEffect(() => {
     const want = navIndex ?? stRef.current.index
     loadSeq(coords.seq, want)
     // 单文件时默认直达文件本身(点开即见文件,不必再点一次);多文件保留对比页供切换。
     // 自动打开一次为限:revise 变化或用户手动留在对比页时不重复跳转。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coords.sessionId, coords.seq, props.revision])
+  }, [loadSeq, coords.seq, navIndex, revision])
   useEffect(() => {
     if (!tabActions?.bindCommands) return
     return tabActions.bindCommands({
       refresh: () => { loadSeq(coords.seq, stRef.current.index, true) },
     }) as () => void
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabActions, coords.seq])
+  }, [tabActions, loadSeq, coords.seq])
 
   const summary = st.summary
   const files = summary?.files ?? []
@@ -1245,8 +1250,7 @@ function ReviewTabBody(props: {
     setOpen(true)
     closeTabAfterHandoff(tabActions?.close)
     collapseSidebarIfExpanded()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary, navIndex, files.length, coords.sessionId, coords.seq])
+  }, [summary, navIndex, files, coords.sessionId, coords.seq, activeSessionId, tabActions])
   const counts = (f: ChangedFileLike): string => f.binary === true ? tr('review.binary') : f.oversized === true ? tr('review.oversized') : `${tr('review.added', { n: f.added })} ${tr('review.deletedLines', { n: f.deleted })}`
 
   // 接管零渲染(review):会转交时首帧不渲染对比内容,避免宿主展开整列那帧可见。
