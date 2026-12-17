@@ -44,12 +44,13 @@ describe('save/restore', () => {
     __resetPreviewStateForTest()
   })
 
-  it('falls back to a root-keyed bucket when session id is unknown', () => {
+  it('does not fall back to a root-keyed bucket when session id is unknown', () => {
     __resetPreviewStateForTest()
+    // 未知会话 id 不落桶:写入为空操作,读取给默认值,避免跨会话 carry-over
     savePreviewRef(null, '/ws', 'a.md', 'a.md', 1)
     savePreviewTab(undefined, '/ws', 'preview')
-    expect(getSavedPreview(null, '/ws')?.rel).toBe('a.md')
-    expect(getSavedTab('', '/ws')).toBe('preview')
+    expect(getSavedPreview(null, '/ws')).toBe(null)
+    expect(getSavedTab('', '/ws')).toBe(null)
     expect(getSavedPreview('s9', '/ws')).toBe(null)
     __resetPreviewStateForTest()
   })

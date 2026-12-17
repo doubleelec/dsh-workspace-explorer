@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.15.5] - 2026-12-17
+
+- **跨会话预览 carry-over 修复** — 根因有二:① `bucketKey` 在会话 id 为空时退回到根目录键,导致不同会话共用同一个桶,预览状态(页签/文件/浏览位置)被 carry-over;改为未知会话 id 直接返回 null,所有 get/save 函数在 sessionId 为空时返回默认值/空操作,不落桶。② 会话切换时 `persistSessionState` 持久化的是上一会话的预览(0.15.4 的 `prevPreview` 在 effect 启动时捕获,此时状态尚未更新);改为 `persistPreviewRef` 仅在同会话渲染时更新,会话切换那次渲染保留旧预览供 cleanup 持久化。③ 根目录 effect 的 pending/restore 分支 guard 从 `tabRef.current` 改为 `getSavedTab(sessionId, root)`,避免异步 ref 导致 pending 被错误消费。/ Cross-session preview carry-over fix: bucketKey returns null for unknown session ids (no shared root bucket); persistPreviewRef tracks the current session's preview for correct persistence on session switch; pending/restore guards use the target session's saved tab instead of the async tabRef.
+
 ## [0.15.4] - 2026-12-16
 
 - **新会话胶囊 + 预览残留修复** — 在空白/新会话 hero 阶段右侧额外注册一枚「工作区文件」胶囊，解决新会话里 utilities 被隐藏导致胶囊不显示的问题；会话切换时丢弃内存中的上一会话预览，回到新会话自己的记忆或清空，避免旧预览残留。/ New-session pill + preview-stale fix: add a workspace-file pill on the hero (blank/new session) utility slot so it shows even when utilities are hidden; on session switch, drop the previous session's in-memory preview so stale previews no longer bleed into the new session.

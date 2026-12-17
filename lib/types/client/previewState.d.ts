@@ -25,8 +25,8 @@ export interface SavedBrowseState {
     previewScrollTop: number;
     filter: string;
 }
-/** 取该会话记忆的页签(无记忆返回 'files'——切会话没命中就是文件夹页)。 */
-export declare function getSavedTab(sessionId: string | null | undefined, root: string | null): PreviewTab;
+/** 取该会话记忆的页签(无记忆/未知会话返回 null 或 'files'——切会话没命中就是文件夹页)。 */
+export declare function getSavedTab(sessionId: string | null | undefined, root: string | null): PreviewTab | null;
 export declare function savePreviewTab(sessionId: string | null | undefined, root: string | null, t: PreviewTab): void;
 export declare function getSavedPreview(sessionId: string | null | undefined, root: string | null): SavedPreviewRef | null;
 export declare function savePreviewRef(sessionId: string | null | undefined, root: string, rel: string, name: string, size: number | null): void;

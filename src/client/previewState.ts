@@ -41,48 +41,58 @@ const buckets = new Map<string, SessionBucket>()
 let savedMdView: MdView = 'rendered'
 let savedHtmlView: HtmlView = 'rendered'
 
-/** key 归一:空会话 id 退根目录键(未知会话的兜底桶)。 */
-function bucketKey(sessionId: string | null | undefined, root: string | null): string {
-  if (typeof sessionId === 'string' && sessionId !== '') return `s:${sessionId}`
-  return `r:${root ?? ''}`
+/** key 归一:空会话 id 返回 null(无桶)。避免未知会话共用根目录桶导致
+ *  预览状态跨会话 carry-over:未知会话不落桶,读取给默认值、写入为空操作。 */
+function bucketKey(sessionId: string | null | undefined, root: string | null): string | null {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  return `s:${sessionId}`
 }
 
-function bucket(sessionId: string | null | undefined, root: string | null): SessionBucket {
+function bucket(sessionId: string | null | undefined, root: string | null): SessionBucket | null {
   const key = bucketKey(sessionId, root)
+  if (key === null) return null
   let b = buckets.get(key)
   if (!b) { b = { tab: 'files', preview: null, browse: { expanded: [], treeScrollTop: 0, previewScrollTop: 0, filter: '' } }; buckets.set(key, b) }
   return b
 }
 
-/** 取该会话记忆的页签(无记忆返回 'files'——切会话没命中就是文件夹页)。 */
-export function getSavedTab(sessionId: string | null | undefined, root: string | null): PreviewTab {
-  return bucket(sessionId, root).tab
+/** 取该会话记忆的页签(无记忆/未知会话返回 null 或 'files'——切会话没命中就是文件夹页)。 */
+export function getSavedTab(sessionId: string | null | undefined, root: string | null): PreviewTab | null {
+  const b = bucket(sessionId, root)
+  return b ? b.tab : null
 }
 
 export function savePreviewTab(sessionId: string | null | undefined, root: string | null, t: PreviewTab): void {
-  bucket(sessionId, root).tab = t
+  const b = bucket(sessionId, root)
+  if (b) b.tab = t
 }
 
 export function getSavedPreview(sessionId: string | null | undefined, root: string | null): SavedPreviewRef | null {
-  return bucket(sessionId, root).preview
+  const b = bucket(sessionId, root)
+  return b ? b.preview : null
 }
 
 export function savePreviewRef(sessionId: string | null | undefined, root: string, rel: string, name: string, size: number | null): void {
-  bucket(sessionId, root).preview = { root, rel, name, size }
+  const b = bucket(sessionId, root)
+  if (b) b.preview = { root, rel, name, size }
 }
 
 export function clearSavedPreview(sessionId: string | null | undefined, root: string | null): void {
-  bucket(sessionId, root).preview = null
+  const b = bucket(sessionId, root)
+  if (b) b.preview = null
 }
 
 /** 浏览位置:取/存整份(存时深拷贝展开列表,防外部 mutate 串扰桶)。 */
 export function getSavedBrowse(sessionId: string | null | undefined, root: string | null): SavedBrowseState {
-  const b = bucket(sessionId, root).browse
-  return { expanded: [...b.expanded], treeScrollTop: b.treeScrollTop, previewScrollTop: b.previewScrollTop, filter: b.filter }
+  const b = bucket(sessionId, root)
+  if (!b) return { expanded: [], treeScrollTop: 0, previewScrollTop: 0, filter: '' }
+  const bb = b.browse
+  return { expanded: [...bb.expanded], treeScrollTop: bb.treeScrollTop, previewScrollTop: bb.previewScrollTop, filter: bb.filter }
 }
 
 export function saveBrowse(sessionId: string | null | undefined, root: string | null, s: SavedBrowseState): void {
-  bucket(sessionId, root).browse = { expanded: [...s.expanded], treeScrollTop: s.treeScrollTop, previewScrollTop: s.previewScrollTop, filter: s.filter }
+  const b = bucket(sessionId, root)
+  if (b) b.browse = { expanded: [...s.expanded], treeScrollTop: s.treeScrollTop, previewScrollTop: s.previewScrollTop, filter: s.filter }
 }
 
 export function getSavedMdView(): MdView {
