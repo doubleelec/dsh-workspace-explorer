@@ -28,6 +28,24 @@ import { api } from './hostApi'
 import { C } from './styles'
 import type { ConfigResult, ListResult, PeekResult, TreeResult, WsEntry } from './types'
 import { MediaPreview } from './MediaPreview'
+import { ReviewTabBody } from './ReviewTabBody'
+import {
+  closeTabAfterHandoff,
+  collapseSidebarIfExpanded,
+  FILE_FALLBACK_KIND,
+  FILE_TAB_ID,
+  hideSidebarColumn,
+  getSidebarRightSvc,
+  isOwnTab,
+  PAGE_SIZE,
+  resolveTakeoverTarget,
+  REVIEW_FALLBACK_KIND,
+  REVIEW_TAB_ID,
+  setSidebarRightSvc,
+  showSidebarColumn,
+  WHOLE_MAX,
+  type SidebarRightLike,
+} from './takeover'
 
 const MARKER = 'application/x-dsh-ws-file'
 
@@ -90,29 +108,6 @@ const subscribeSessionCwds = store.subscribeSessionCwds
 //  "tab kind already registered" 拒绝,接管永远落不到本插件。)
 // 正文(FileTabBody)挂载后把文件转交到弹窗「预览」页(requestPreviewOpen)并关掉
 // 右侧栏标签;解析失败/会话根目录未知时保留正文兜底渲染,不依赖宿主 Remote 读文件接口。
-const FILE_TAB_ID = '@doubleelec/dsh-file-pop'
-const REVIEW_TAB_ID = '@doubleelec/dsh-file-pop/changes-review'
-// 私有 kind(0.14.x 主路):不再与内置同名抢 kind——同名注册在 fallback 宿主
-// 上必抛 "tab kind already registered"。以 extension 档 + 与内置同款 pattern
-// 注册,选型排名压过内置,接管行为不变;正文按 definition id(包名)分发到
-// sidebar.right.pane.tab,Observer 按 tab 身份(providerId/ownerId)认领。
-const FILE_FALLBACK_KIND = 'dshwe-file'
-const REVIEW_FALLBACK_KIND = 'dshwe-changes-review'
-/**
- * 判断一个右栏标签是不是本插件的:按 tab 身份(providerId/ownerId 为插件 id),
- * 不再按 kind 等值——接管标签的 kind 可能是插件私有 kind(dshwe-file /
- * dshwe-changes-review)或与内置同名(text),按 kind 判断会把内置标签也误认
- * 成自己的,导致持续隐藏侧栏整列、展开按钮一并消失。
- */
-function isOwnTab(tab: { providerId?: string; ownerId?: string; kind?: string } | null | undefined): boolean {
-  if (!tab) return false
-  if (tab.providerId === FILE_TAB_ID || tab.ownerId === FILE_TAB_ID) return true
-  if (tab.providerId === REVIEW_TAB_ID || tab.ownerId === REVIEW_TAB_ID) return true
-  return false
-}
-const WHOLE_MAX = 512 * 1024
-const PAGE_SIZE = 200
-
 interface TabPropsLike {
   useTabInfo?: () => {
     tab: {
@@ -126,87 +121,10 @@ interface TabPropsLike {
   sessionId?: string
 }
 
-interface SidebarRightLike {
-  isExpanded?: () => boolean
-  toggleExpanded?: () => void
-  active?: () => { kind?: string; providerId?: string; ownerId?: string } | undefined
-}
-
-let sidebarRightSvc: SidebarRightLike | null = null
-
-/** 转交后关掉右侧栏本标签;正文在布局阶段(绘制前)调用时标签尚未进 layout、closeIn 会落空,故下一帧再试一次;关闭后恢复整列可见性。 */
-const closeTabAfterHandoff = (close: (() => void) | undefined): void => {
-  close?.()
-  window.setTimeout(() => { close?.(); showSidebarColumn() }, 320)
-}
-
-/** 若右侧栏还展开着则收起整列(用户诉求:进小窗时右侧栏别打开)。 */
-const collapseSidebarIfExpanded = (): void => {
-  try {
-    if (sidebarRightSvc?.isExpanded?.() === true) sidebarRightSvc.toggleExpanded?.()
-  } catch { /* 无屏幕会话时忽略 */ }
-}
-
-// 转交前隐藏右侧栏整列:宿主在正文挂载前就展开了列,直接删 data 属性会被
-// React 下一渲染覆盖,故改用标记类 + 全局式样(同悬停对比抑制的式样块管理),
-// 标签关掉后移除标记恢复。仅隐藏视觉,不改布局状态。
-const hideSidebarColumn = (): void => {
-  document.documentElement.classList.add('dshwe-takeover-hide-sidebar')
-}
-const showSidebarColumn = (): void => {
-  document.documentElement.classList.remove('dshwe-takeover-hide-sidebar')
-}
-
 /** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
 const useCwdVersion = store.useCwdVersion
 
 const useTakeoverCfg = store.useTakeoverCfg
-
-/**
- * 地址 → {root, rel} 或拒绝原因。同时认 session / absolute 两种文件地址:
- * - 工作区内:root = 会话 cwd,rel = 相对部分;
- * - 工作区外(含 ../ 出圈):归一化绝对路径后拆「父目录 + 文件名」转交弹窗
- *   (root = 父目录,rel = 文件名),不再直接返回 outside 落回内置侧栏。
- */
-function resolveTakeoverTarget(
-  address: string,
-  sessionId: string | undefined,
-  cwdFor: (id: string) => string | null,
-): { root: string; rel: string } | { error: string } {
-  const parsed = parseSessionFileAddress(address)
-  const absolute = parsed === undefined ? parseAbsoluteFileAddress(address) : undefined
-  if (!parsed && !absolute) return { error: 'invalid' }
-  const rawPath = parsed ? parsed.path : absolute!.path
-  const p = rawPath.replace(/\\/g, '/')
-  if (p === '') return { error: 'dir' }
-  const cwd = parsed ? (cwdFor(parsed.sessionId) ?? (parsed.sessionId === sessionId ? store.getActiveCwd() : null)) : (sessionId ? cwdFor(sessionId) : null) ?? store.getActiveCwd() ?? null
-  if (isAbsoluteFsPath(p)) {
-    const abs = normalizeAbsPath(p)
-    // 工作区内:root = cwd,rel = 相对部分
-    if (cwd) {
-      const rel = relFromAbs(cwd, abs)
-      if (rel !== undefined) {
-        if (rel === '') return { error: 'dir' }
-        return { root: cwd, rel }
-      }
-    }
-    // 工作区外:拆父目录 + 文件名转交
-    const { dir, base } = splitAbsDirBase(abs)
-    if (base === '') return { error: 'dir' }
-    return { root: dir, rel: base }
-  }
-  // 相对路径:先与 cwd 一起归一(处理 ../),再按上面的绝对规则分流
-  if (!cwd) return { error: 'noroot' }
-  const abs = normalizeAbsPath(p, cwd)
-  const rel = relFromAbs(cwd, abs)
-  if (rel !== undefined) {
-    if (rel === '') return { error: 'dir' }
-    return { root: cwd, rel }
-  }
-  const { dir, base } = splitAbsDirBase(abs)
-  if (base === '') return { error: 'dir' }
-  return { root: dir, rel: base }
-}
 
 interface TabState {
   loading: boolean
@@ -594,169 +512,6 @@ function FileTabBody(props: TabPropsLike) {
             title={canInline ? tr('btn.content.tip') : tr('btn.content.no')} onClick={() => void insertBody()}>{tr('btn.content')}</button>
         </div>
       ) : null}
-    </div>
-  )
-}
-
-/** 拉宿主 changes-review 的摘要/对比(与宿主 HostReadStore 同款:按 URL fetch 一次,失败态可重试)。 */
-async function fetchChangesJson(url: string): Promise<unknown | null> {
-  const res = await fetch(url)
-  if (!res.ok) return null
-  return res.json() as Promise<unknown>
-}
-
-interface ReviewFileState {
-  summary: import('./format').ChangesSummaryLike | null
-  summaryErr: string | null
-  index: number
-  split: boolean
-  wrap: boolean
-  diff: ChangesDiffLike | null
-  diffErr: string | null
-  loading: boolean
-}
-
-/** changes-review 正文:文件切换 + 统一/双列对比 + 打开文件本身(走本插件 file tab)。 */
-function ReviewTabBody(props: {
-  coords: import('./format').ChangesReviewCoordinates
-  navParams?: { index?: number }
-  revision: number
-  sessionId?: string
-  tabActions?: { bindCommands?: (c: { refresh?: () => void }) => unknown; openResource?: (address: string, options?: { params?: { line?: number } }) => void; close?: () => void }
-}) {
-  const { coords, sessionId, tabActions, revision } = props
-  const activeSessionId = sessionId ?? coords.sessionId
-  const [st, setSt] = useState<ReviewFileState>({ summary: null, summaryErr: null, index: 0, split: true, wrap: false, diff: null, diffErr: null, loading: true })
-  const navIndex = typeof props.navParams?.index === 'number' && Number.isSafeInteger(props.navParams.index) && props.navParams.index >= 0 ? props.navParams.index : undefined
-  const stRef = useRef(st)
-  stRef.current = st
-  const loadedRef = useRef<string>('')
-  const loadSeq = useCallback((seq: number, index: number, force = false): void => {
-    const key = `${coords.sessionId}/${seq}/${index}`
-    if (!force && loadedRef.current === key) return
-    loadedRef.current = key
-    setSt((prev) => ({ ...prev, loading: true, diffErr: null, index }))
-    void (async (): Promise<void> => {
-      try {
-        const sumRaw = await fetchChangesJson(changesSummaryUrl(coords.sessionId, seq))
-        if (!isChangesSummaryLike(sumRaw)) { setSt((prev) => ({ ...prev, loading: false, summaryErr: 'missing' })); return }
-        const summary = sumRaw
-        const cur = stRef.current
-        const nextIndex = summary.files[cur.index] !== undefined ? cur.index : 0
-        const diffRaw = await fetchChangesJson(changesDiffUrl(coords.sessionId, seq, nextIndex))
-        if (!isChangesDiffLike(diffRaw)) { setSt((prev) => ({ ...prev, loading: false, summary, summaryErr: null, index: nextIndex, diffErr: 'missing' })); return }
-        setSt((prev) => ({ ...prev, loading: false, summary, summaryErr: null, index: nextIndex, diff: diffRaw, diffErr: null }))
-      } catch (err) {
-        setSt((prev) => ({ ...prev, loading: false, summaryErr: String((err as Error)?.message ?? err) }))
-      }
-    })()
-  }, [coords.sessionId])
-  useEffect(() => {
-    const want = navIndex ?? stRef.current.index
-    loadSeq(coords.seq, want)
-    // 单文件时默认直达文件本身(点开即见文件,不必再点一次);多文件保留对比页供切换。
-    // 自动打开一次为限:revise 变化或用户手动留在对比页时不重复跳转。
-  }, [loadSeq, coords.seq, navIndex, revision])
-  useEffect(() => {
-    if (!tabActions?.bindCommands) return
-    return tabActions.bindCommands({
-      refresh: () => { loadSeq(coords.seq, stRef.current.index, true) },
-    }) as () => void
-  }, [tabActions, loadSeq, coords.seq])
-
-  const summary = st.summary
-  const files = summary?.files ?? []
-  const file: ChangedFileLike | undefined = files[st.index]
-  // 点击具体已改文件时命中转交:宿主以 params.index 指定文件,摘要就绪后把该
-  // 文件送进弹窗「预览」页并关掉本 review 标签;无 index(点标题看全部)时保留
-  // 对比页。单文件自动打开归一到同一转交(不再经 openResource 开右侧栏标签)。
-  // 二进制/超大/工作区外文件无法在弹窗预览页显示,保留对比页兜底。
-  const handedOffRef = useRef('')
-  const willHandOff = summary !== null && (navIndex !== undefined || files.length === 1)
-  // 同 FileTabBody:布局阶段转交,赶在首帧绘制前关掉 review 标签并收起整列。
-  useLayoutEffect(() => {
-    if (summary === null) return
-    if (navIndex === undefined && files.length !== 1) return
-    const target = navIndex !== undefined ? files[navIndex] : files[0]
-    if (target === undefined || target.binary === true || target.oversized === true) return
-    const handoffKey = `${coords.sessionId}/${coords.seq}/${navIndex ?? 'single'}`
-    if (handedOffRef.current === handoffKey) return
-    const cwd = getSessionCwd(activeSessionId) ?? undefined
-    const rel = changedFileRelLocal(cwd, target.path)
-    if (!cwd || rel === undefined) return
-    handedOffRef.current = handoffKey
-    hideSidebarColumn()
-    requestPreviewOpen(cwd, rel, basename(target.path))
-    setOpen(true)
-    closeTabAfterHandoff(tabActions?.close)
-    collapseSidebarIfExpanded()
-  }, [summary, navIndex, files, coords.sessionId, coords.seq, activeSessionId, tabActions])
-  const counts = (f: ChangedFileLike): string => f.binary === true ? tr('review.binary') : f.oversized === true ? tr('review.oversized') : `${tr('review.added', { n: f.added })} ${tr('review.deletedLines', { n: f.deleted })}`
-
-  // 接管零渲染(review):会转交时首帧不渲染对比内容,避免宿主展开整列那帧可见。
-  if (willHandOff) return null
-
-  const body = ((): React.ReactNode => {
-    if (st.loading && summary === null) return <div className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('review.loading')}</div>
-    if (summary === null) return <div className={C('dshwe-note dshwe-note-err')}>{st.summaryErr === 'missing' ? tr('review.missing') : tr('review.loadFail') + (st.summaryErr ?? '')}</div>
-    if (file === undefined) return <div className={C('dshwe-note')}>{tr('review.missing')}</div>
-    if (file.binary === true) return <div className={C('dshwe-note')}>{tr('review.binary')}</div>
-    if (file.oversized === true) return <div className={C('dshwe-note')}>{tr('review.oversized')}</div>
-    if (st.loading) return <div className={C('dshwe-note')}><span className={C('dshwe-spin')} />{tr('review.loading')}</div>
-    if (st.diffErr !== null || st.diff === null) {
-      return <div className={C('dshwe-diff')}><div className={C('dshwe-note dshwe-note-err')}>{tr('review.loadFail')}{st.diffErr ?? ''}</div>
-        <button type="button" className={C('dshwe-prevbtn')} onClick={() => loadSeq(coords.seq, st.index, true)}>{tr('review.retry')}</button></div>
-    }
-    const diff = st.diff
-    if (diff.kind !== 'text') return <div className={C('dshwe-note')}>{diff.kind === 'binary' ? tr('review.binary') : tr('review.oversized')}</div>
-    const textDiff = diff
-    const note = !textDiff.before ? tr('review.created') : !textDiff.after ? tr('review.deleted') : textDiff.hunks.length === 0 ? tr('review.unchanged') : ''
-    return <div className={C('dshwe-diff')}>{note !== '' ? <div className={C('dshwe-note')}>{note}</div> : null}<DiffHunks diff={textDiff} split={st.split} wrap={st.wrap} cls={C} /></div>
-  })()
-
-  const openFileItself = (): void => {
-    if (file === undefined) return
-    const cwd = getSessionCwd(activeSessionId) ?? undefined
-    const rel = changedFileRelLocal(cwd, file.path)
-    if (cwd && rel !== undefined) {
-      hideSidebarColumn()
-      requestPreviewOpen(cwd, rel, basename(file.path))
-      setOpen(true)
-      closeTabAfterHandoff(tabActions?.close)
-      collapseSidebarIfExpanded()
-      return
-    }
-    const addr = sessionFileAddressLocal(activeSessionId, cwd, file.path)
-    if (tabActions?.openResource) tabActions.openResource(addr)
-    else console.warn('[dsh-file-pop] review openFile: no tabActions.openResource')
-  }
-
-  return (
-    <div className={C('dshwe-tabpage')}>
-      <div className={C('dshwe-preview-head')}>
-        <div className={C('dshwe-preview-name')} title={file !== undefined && getSessionCwd(activeSessionId) ? `${getSessionCwd(activeSessionId)!.replace(/\/+$/, '')}/${changedFileRelLocal(getSessionCwd(activeSessionId) ?? undefined, file.path) ?? file.path}` : undefined}>{file !== undefined ? (changedFileRelLocal(getSessionCwd(activeSessionId) ?? undefined, file.path) ?? file.display) : tr('review.title', { turn: coords.turn })}</div>
-        <div className={C('dshwe-preview-meta')}>{file !== undefined ? counts(file) : ''}</div>
-        <button type="button" className={C('dshwe-prevbtn')} disabled={files.length === 0 || st.index <= 0}
-          onClick={() => loadSeq(coords.seq, Math.max(0, st.index - 1))} title={tr('review.previous')} aria-label={tr('review.previous')}>‹</button>
-        <button type="button" className={C('dshwe-prevbtn')} disabled={files.length === 0 || st.index >= files.length - 1}
-          onClick={() => loadSeq(coords.seq, Math.min(files.length - 1, st.index + 1))} title={tr('review.next')} aria-label={tr('review.next')}>›</button>
-        <select className={C('dshwe-review-select')} value={String(st.index)} disabled={files.length === 0}
-          aria-label={tr('review.selectFile')} title={tr('review.switchFile')}
-          onChange={(e) => loadSeq(coords.seq, Number(e.target.value))}>
-          {files.map((f, i) => <option key={i} value={String(i)}>{f.display}</option>)}
-        </select>
-        <button type="button" className={C('dshwe-prevbtn')} aria-pressed={st.split}
-          title={st.split ? tr('review.unified') : tr('review.split')} aria-label={st.split ? tr('review.unified') : tr('review.split')}
-          onClick={() => setSt((prev) => ({ ...prev, split: !prev.split }))}>{st.split ? tr('review.unified') : tr('review.split')}</button>
-        <button type="button" className={C('dshwe-prevbtn')} aria-pressed={st.wrap}
-          title={st.wrap ? tr('review.nowrap') : tr('review.wrap')} aria-label={st.wrap ? tr('review.nowrap') : tr('review.wrap')}
-          onClick={() => setSt((prev) => ({ ...prev, wrap: !prev.wrap }))}>{st.wrap ? tr('review.nowrap') : tr('review.wrap')}</button>
-        {file !== undefined && file.binary !== true && file.oversized !== true ? (
-          <button type="button" className={C('dshwe-prevbtn')} onClick={openFileItself} title={tr('review.openFileAria', { name: file.display })} aria-label={tr('review.openFileAria', { name: file.display })}>{tr('review.openFile')}</button>
-        ) : null}
-        <span className={C('dshwe-note')}>{tr('review.directHint')}</span>
-      </div>
-      {body}
     </div>
   )
 }
@@ -1904,7 +1659,7 @@ export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight']
 export function apply(ctx: CtxLike): void {
   store.resetExplorerStore()
   syncHostCfg()
-  sidebarRightSvc = (ctx.get('sidebarRight') as SidebarRightLike | undefined) ?? null
+  setSidebarRightSvc((ctx.get('sidebarRight') as SidebarRightLike | undefined) ?? null)
   const slots = ctx.get('slots') as SlotsLike | undefined
   if (slots === undefined) return
   workspacesSvc = (ctx.get('workspaces') as WorkspacesSvcLike | undefined) ?? null
@@ -2136,7 +1891,7 @@ export function apply(ctx: CtxLike): void {
     const observer = new MutationObserver(() => {
       if (!getCfg().takeover) return
       try {
-        if (isOwnTab(sidebarRightSvc?.active?.())) hideSidebarColumn()
+        if (isOwnTab(getSidebarRightSvc()?.active?.())) hideSidebarColumn()
         else showSidebarColumn()
       } catch { /* 无屏幕会话时忽略 */ }
     })
@@ -2233,7 +1988,6 @@ export function apply(ctx: CtxLike): void {
     )))
   }
 }
-
 
 
 
