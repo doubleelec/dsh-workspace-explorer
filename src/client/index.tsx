@@ -22,19 +22,13 @@ import { isHtmlFile } from './html'
 import * as store from './store'
 import { decideRootRestore, initialPanelState, panelReducer, snapshotForPersist, type PanelAction, type PanelEffect, type PanelState, type PanelTransition } from './panelReducer'
 import { DiffHunks } from './reviewDiff'
+import { SettingsView } from './SettingsView'
+import { DockBridge, insertAtCaret, type InputActionsLike } from './DockBridge'
+import { HeaderAction } from './HeaderAction'
+import { api } from './hostApi'
 
 const MARKER = 'application/x-dsh-ws-file'
 export const C = (k: string): string => styles[k] ?? k
-
-// ---------- 与 Host 的 JSON RPC(fetch 版 host.call) ----------
-async function api<T = unknown>(method: string, payload: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`/dsh-we/api/${method}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
-  return res.json() as Promise<T>
-}
 
 import { DICTS, NS, tr, rebindLocale, makeLocaleTr } from './i18n'
 
@@ -1038,8 +1032,6 @@ function ReviewTabBody(props: {
 const getOpen = store.getOpen
 const setOpen = store.setOpen
 const subscribeOpen = store.subscribeOpen
-// 打开/关闭右侧文件弹窗(纯 UI 状态,不驱动壳的 details 列)
-const toggleDrawer = (): void => { setOpen(!getOpen()) }
 // 关闭弹窗
 const closeDrawer = (): void => { setOpen(false) }
 
@@ -1049,29 +1041,6 @@ const closeDrawer = (): void => { setOpen(false) }
 // (visualViewport 缩小)、会话切换后旧监听没更新都会让它变矮;旧下限 200 被
 // 头部+搜索框(~150px)吃完就只剩几行。数学部分抽到 popupLayout.ts 做单测。
 // ---------- 视口高度:移动端键盘弹起时 visualViewport.height 缩小,innerHeight 不变——取小者 ----------
-// ---------- 输入桥接口:插入 @引用 文本 ----------
-// 插入语义:优先插到编辑器光标处(captureInsertion + insertText,官方 InputActions 契约),
-// 只有光标插入被拒(draft 已变/提交中)才退化为末尾追加。绝不整文替换,保护原文。
-interface InputActionsLike {
-  captureInsertion?: () => unknown
-  insertText?: (text: string, span: unknown) => boolean
-  setDraft?: (d: string) => void
-}
-/** 光标插入,被拒回 false(调用方再退化追加) */
-function insertAtCaret(actions: InputActionsLike, text: string): boolean {
-  try {
-    if (typeof actions.captureInsertion !== 'function' || typeof actions.insertText !== 'function') return false
-    const span = actions.captureInsertion()
-    if (span === undefined || span === null) return false
-    return actions.insertText(text, span) === true
-  } catch {
-    return false
-  }
-}
-interface WsBridge {
-  /** 插入文本到输入框(光标处,退化末尾追加) */
-  insert(text: string): void
-}
 // Delegates to store
 const setBridge = store.setBridge
 const getBridge = store.getBridge
@@ -1130,135 +1099,6 @@ async function fetchAllFiles(root: string): Promise<FlatFile[]> {
 }
 
 function invalidateFileCache(): void { store.setFileCache({ root: null, files: [] }) }
-
-// ---------- 会话头部工具区按钮(与 session log 同排:功能名称 + 图标胶囊) ----------
-// 开着再点 = 关闭(标准 toggle)。注意 CSS Module 类名经哈希,document 级 closest
-// 必须用 data 属性定位 —— 因此按钮带 data-dshwe-toggle,关闭后 300ms 内
-// 点外部自动关闭监听忽略该按钮(否则 pointerdown 先关、click 再开,看起来像"刷新")。
-/** 胶囊文案:当前 Git 分支(有仓库显示「当前分支：xxx」,无仓库回退原标题)。 */
-function useGitBranchLabel(): string {
-  const cwd = useActiveCwd()
-  const [branch, setBranch] = useState<string | null>(null)
-  const [detached, setDetached] = useState<string | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    const poll = async (): Promise<void> => {
-      if (!cwd) { setBranch(null); setDetached(null); return }
-      try {
-        const res = await api<{ ok: boolean; branch?: string | null; detachedSha?: string | null }>('branch', { root: cwd })
-        if (cancelled) return
-        if (res.ok) { setBranch(res.branch ?? null); setDetached(res.detachedSha ?? null) }
-        else { setBranch(null); setDetached(null) }
-      } catch { if (!cancelled) { setBranch(null); setDetached(null) } }
-    }
-    void poll()
-    const timer = window.setInterval(() => { void poll() }, 3000)
-    return () => { cancelled = true; window.clearInterval(timer) }
-  }, [cwd])
-  if (branch) return tr('drawer.branch', { name: branch })
-  if (detached) return tr('drawer.branchDetached', { sha: detached })
-  return tr('drawer.label')
-}
-
-function HeaderAction() {
-  const on = store.useOpen()
-  const label = useGitBranchLabel()
-  return (
-    <button type="button" data-dshwe-toggle="" className={C('dshwe-hicon') + (on ? ` ${C('dshwe-hicon-on')}` : '')}
-      onClick={toggleDrawer} title={tr('drawer.tip')} aria-label={tr('drawer.open')} aria-expanded={on}>
-      <span>{label}</span>
-      <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true">
-        <path d={FOLDER_D} fill="currentColor" />
-      </svg>
-    </button>
-  )
-}
-
-// ---------- 输入桥(捕获 inputActions) ----------
-function DockBridge(props: { useInput?: (s: unknown) => unknown; inputActions?: InputActionsLike }) {
-  const input = props.useInput ? (props.useInput((s: unknown) => s) as { draft?: string }) : undefined
-  const actions = props.inputActions
-  const draftRef = useRef(input?.draft ?? '')
-  draftRef.current = input?.draft ?? ''
-  useEffect(() => {
-    if (!actions) return
-    setBridge({
-      insert(text: string) {
-        // 光标插入优先;被拒才退化末尾追加(仍经 setDraft,但基于真实 draft,不丢原文)
-        if (insertAtCaret(actions, text)) return
-        if (typeof actions.setDraft !== 'function') return
-        const draft = draftRef.current
-        const sep = draft === '' || draft.endsWith('\n') ? '' : '\n'
-        actions.setDraft(draft + sep + text)
-      },
-    })
-  }, [actions])
-  return null
-}
-
-// ---------- 设置控件 ----------
-function SwitchRow(props: { label: string; caption?: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className={C('dshwe-setrow')}>
-      <div className={C('dshwe-setinfo')}>
-        <div className={C('dshwe-setlabel')}>{props.label}</div>
-        {props.caption ? <div className={C('dshwe-setcap')}>{props.caption}</div> : null}
-      </div>
-      <button type="button" role="switch" aria-checked={props.checked} className={C('dshwe-switch')}
-        onClick={() => props.onChange(!props.checked)} aria-label={props.label} />
-    </div>
-  )
-}
-function SelectRow(props: { label: string; caption?: string; value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void }) {
-  return (
-    <div className={C('dshwe-setrow')}>
-      <div className={C('dshwe-setinfo')}>
-        <div className={C('dshwe-setlabel')}>{props.label}</div>
-        {props.caption ? <div className={C('dshwe-setcap')}>{props.caption}</div> : null}
-      </div>
-      <select className={C('dshwe-setselect')} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
-        {props.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    </div>
-  )
-}
-function SettingsView() {
-  const c = store.useCfg()
-  const refOpts = [
-    { value: 'relative', label: tr('settings.refStyle.rel') },
-    { value: 'absolute', label: tr('settings.refStyle.abs') },
-  ]
-  // 版本号取自 package.json(构建时打进 bundle,DSH 加载的代码版本即显示的版本)
-  const version = (pkg as { version?: string }).version ?? '?'
-  return (
-    <div className={C('dshwe-set')}>
-      <div className={C('dshwe-star-section')}>
-        <div className={C('dshwe-star-row')}>
-          <div className={C('dshwe-star-info')}>
-            <div className={C('dshwe-star-label')}>{tr('star.ask')}</div>
-          </div>
-          <a className={C('dshwe-star-link')}
-            href="https://github.com/doubleelec/dsh-file-pop"
-            target="_blank" rel="noreferrer">
-            {tr('star.cta')}
-          </a>
-        </div>
-      </div>
-      <div className={C('dshwe-setsec')}>{tr('settings.general')}</div>
-      <SwitchRow label={tr('settings.hideNoise')} caption={tr('settings.hideNoise.desc')} checked={c.hideNoise} onChange={(v) => setCfg({ hideNoise: v })} />
-      <SwitchRow label={tr('settings.showSize')} checked={c.showSize} onChange={(v) => setCfg({ showSize: v })} />
-      <SelectRow label={tr('settings.refStyle')} value={c.refStyle} options={refOpts} onChange={(v) => setCfg({ refStyle: v as 'relative' | 'absolute' })} />
-      <div className={C('dshwe-setsec')}>{tr('settings.open')}</div>
-      <SwitchRow label={tr('settings.takeover')} caption={tr('settings.takeover.desc')} checked={c.takeover} onChange={(v) => setCfg({ takeover: v })} />
-      <SwitchRow label={tr('settings.autoRefresh')} caption={tr('settings.autoRefresh.desc')} checked={c.autoRefresh} onChange={(v) => setCfg({ autoRefresh: v })} />
-      <div className={C('dshwe-setfoot')}>
-        <button type="button" className={C('dshwe-prevbtn')} onClick={resetCfg}>{tr('settings.restore')}</button>
-      </div>
-      <div className={C('dshwe-setnote')}>{tr('settings.note')}</div>
-      <div className={C('dshwe-setnote')}>{tr('settings.version', { ver: version })}</div>
-    </div>
-  )
-}
 
 // ---------- 右侧面板(顶部 Tab:文件 / 设置) ----------
 // 注意:DSH 0.2 起 slot 传空 props,不再注入 useSessions/useWorkspaces;
@@ -2050,7 +1890,7 @@ function Panel(props: {
         </div>
       ) : tab === 'preview' ? (
         <div className={C('dshwe-tabbody')}>{pv ?? <div className={C('dshwe-empty')}><div className={C('dshwe-empty-ico')}><svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d="M1.5 8s2.6-4.5 6.5-4.5S14.5 8 14.5 8 11.9 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" /></svg></div><div>{tr('preview.empty')}</div></div>}</div>
-      ) : <div className={C('dshwe-tabbody')}><SettingsView /></div>}
+      ) : <div className={C('dshwe-tabbody')}><SettingsView onChange={setCfg} onReset={resetCfg} /></div>}
     </div>
   )
 }
@@ -2539,7 +2379,7 @@ export function apply(ctx: CtxLike): void {
   )))
   ctx.effect(() => slots.inject('settings.section', () => slots.register(
     { name: 'settings.section', id: 'workspace-explorer', order: 30, label: () => tr('settings.nav') },
-    () => <div className={C('dshwe-setpage')}><SettingsView /></div>,
+    () => <div className={C('dshwe-setpage')}><SettingsView onChange={setCfg} onReset={resetCfg} /></div>,
   )))
 
   // 接管开启时抑制宿主「已编辑文件」卡片的悬停对比(HoverCard):
@@ -2659,8 +2499,6 @@ export function apply(ctx: CtxLike): void {
     )))
   }
 }
-
-
 
 
 
