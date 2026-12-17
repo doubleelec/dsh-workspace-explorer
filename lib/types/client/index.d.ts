@@ -1,8 +1,4 @@
 export declare const C: (k: string) => string;
-export declare const FOLDER_D = "M1.5 2.5A1.5 1.5 0 0 1 3 1h3.2l1.6 2H13a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5v-9z";
-export declare const GLYPHS: Record<string, string>;
-export declare const FILE_META: Record<string, [string, string]>;
-export declare const DEFAULT_META: [string, string];
 /** 放大查看层(内嵌图片/Mermaid 共用):内容经 Portal 挂到 <body>,固定全屏居中展示,
  *  点任意处或 Esc 关闭;SVG 按原生尺寸等比放大(矢量渲染,放大不糊)。
  *  关键:本层盖在弹窗之上——pointerdown 必须在捕获阶段拦下 stopPropagation,
@@ -15,10 +11,6 @@ export declare function ZoomOverlay(props: {
     onClose: () => void;
     children: React.ReactNode;
 }): import("react").ReactNode;
-export declare function FileSvg({ color, glyph }: {
-    color: string;
-    glyph: string;
-}): import("react").JSX.Element;
 export declare function MermaidBlock(props: {
     code: string;
     idKey: string;
