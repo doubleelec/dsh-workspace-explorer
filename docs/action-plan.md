@@ -1,6 +1,6 @@
 # Action Plan — dsh-file-pop
 
-> Resume point: Wave 3 - in flight: none - blocked: none
+> Resume point: Wave 4 - in flight: 4 - blocked: none
 
 ## Delivery principles
 
@@ -17,6 +17,7 @@
 | 1 | Maintain host filesystem and route behavior | 0 | completed | host Vitest 33/33 incl. backslash-traversal regression, full 78 Vitest, typecheck, build, governance 15 passed/6 skipped, arch check ALL CLEAR |
 | 2 | Maintain browser explorer, preview, and interaction behavior | 0 | completed | client 45/45 + full 81 Vitest, typecheck, build with bundle purity intact, governance 15 passed/6 skipped, arch check ALL CLEAR |
 | 3 | Optional real DSH end-to-end and release automation improvements | 1, 2 | parked | E2E requires a live DSH runtime (profile + slot injection) beyond repo self-containment; accepted verification is build + typecheck + Vitest + governance, with DSH integration verified manually in dev profile |
+| 4 | Client state management refactor: observable store, Panel reducer, ref elimination, component decomposition, component tests, release unification | 1, 2 | in-progress | Spec: docs/efforts/client-refactor/spec.md; Tickets: 01-06 in docs/efforts/client-refactor/tickets/ |
 
 ## Progress and gates
 
