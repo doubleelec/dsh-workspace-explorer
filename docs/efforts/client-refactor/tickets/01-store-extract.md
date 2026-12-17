@@ -1,6 +1,9 @@
 # Ticket 01: Extract Observable Store
 
-## Status: pending
+## Status: resolved
+
+## Answer
+Implemented in commit pending (this change). Commands: `npx tsc --noEmit` (clean), `npx vitest run` (175 passed), `npm run build` (clean), `arch_engine.py check` (ALL CLEAR).
 
 ## Spec
 docs/efforts/client-refactor/spec.md

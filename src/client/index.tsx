@@ -19,6 +19,7 @@ import { autoPopupBottom, autoPopupHeight, autoPopupTop, autoPopupWidth, clampPo
 import pkg from '../../package.json'
 import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
+import * as store from './store'
 import { DiffHunks } from './reviewDiff'
 
 const MARKER = 'application/x-dsh-ws-file'
@@ -318,28 +319,16 @@ interface ConfigResult { ok: boolean; ignore?: string[]; max?: number; peekMaxLi
 
 // ---------- 运行期配置(内存级;面板设置 Tab 与 DSH 设置页共享) ----------
 const NOISE = ['.git', 'node_modules', '__pycache__', '.venv', 'venv', '.pytest_cache', '.ruff_cache', '.mypy_cache', 'dist', 'build', '.next', '.nuxt', 'coverage', '.idea', 'target']
-interface WsCfg {
-  hideNoise: boolean
-  showSize: boolean
-  refStyle: 'relative' | 'absolute'
-  /** 默认宽度:仅左下角拉手双击恢复时用,平时宽度由手动拖拽记忆 */
-  width: number
-  /** 接管默认文件打开:会话里点击文件优先用本插件右栏 tab(extension 档),关则交回内置预览 */
-  takeover: boolean
-  /** 文件被外部修改时自动重载右栏预览(编辑未保存时只提醒) */
-  autoRefresh: boolean
-}
-const CFG_DEFAULTS: WsCfg = { hideNoise: true, showSize: true, refStyle: 'relative', width: 384, takeover: true, autoRefresh: true }
-let cfg: WsCfg = { ...CFG_DEFAULTS }
-const cfgListeners = new Set<(c: WsCfg) => void>()
-const getCfg = (): WsCfg => cfg
-const notifyCfg = (): void => { cfgListeners.forEach((fn) => fn(cfg)) }
+// Re-export cfg types and accessors from store (single source of truth)
+type WsCfg = store.WsCfg
+const getCfg = store.getCfg
+const setCfg = (patch: Partial<WsCfg>): void => { store.setCfg(patch); syncHostCfg() }
+const resetCfg = (): void => { store.resetCfg(); syncHostCfg() }
+const subscribeCfg = store.subscribeCfg
+const notifyCfg = store.notifyCfg
 const syncHostCfg = (): void => {
-  void api<ConfigResult>('config', { ignore: cfg.hideNoise ? NOISE.slice() : [] }).catch(() => {})
+  void api<ConfigResult>('config', { ignore: getCfg().hideNoise ? NOISE.slice() : [] }).catch(() => {})
 }
-const setCfg = (patch: Partial<WsCfg>): void => { cfg = { ...cfg, ...patch }; notifyCfg(); syncHostCfg() }
-const resetCfg = (): void => { cfg = { ...CFG_DEFAULTS }; notifyCfg(); syncHostCfg() }
-const subscribeCfg = (fn: (c: WsCfg) => void): (() => void) => { cfgListeners.add(fn); return () => { cfgListeners.delete(fn) } }
 syncHostCfg()
 
 // ---------- 目录树文本(目录拖拽 / 多选批量插入共用) ----------
@@ -645,25 +634,12 @@ function renderMdBlocks(nodes: MdNode[], keyPrefix: string, ctx: MdRenderCtx | n
   })
 }
 
-/** 每会话 cwd 表(右栏接管按地址里的 sessionId 查根目录;每次 sessions 快照刷新全量重写) */
-const sessionCwds = new Map<string, string>()
-const sessionCwdListeners = new Set<() => void>()
-function notifySessionCwds(): void { sessionCwdListeners.forEach((fn) => fn()) }
-function getSessionCwd(sessionId: string): string | null {
-  return sessionCwds.get(sessionId) ?? null
-}
-function setSessionCwd(sessionId: string, cwd: string | null): boolean {
-  if (cwd) {
-    if (sessionCwds.get(sessionId) === cwd) return false
-    sessionCwds.set(sessionId, cwd)
-    return true
-  }
-  return sessionCwds.delete(sessionId)
-}
-function subscribeSessionCwds(fn: () => void): () => void {
-  sessionCwdListeners.add(fn)
-  return () => { sessionCwdListeners.delete(fn) }
-}
+/** 每会话 cwd 表(右栏接管按地址里的 sessionId 查根目录;每次 sessions 快照刷新全量重写)
+// Delegates to store (single source of truth, see src/client/store.ts) */
+const getSessionCwd = store.getSessionCwd
+const setSessionCwd = store.setSessionCwd
+const notifySessionCwds = store.notifySessionCwds
+const subscribeSessionCwds = store.subscribeSessionCwds
 
 // ---------- 右栏接管 tab(extension 档接管内置 kind:会话里点文件经选型转交弹窗预览页) ----------
 // 宿主选型:tab 注册表按档位 extension > builtin > fallback 排名(内置 text 是
@@ -742,17 +718,9 @@ const showSidebarColumn = (): void => {
 }
 
 /** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
-function useCwdVersion(): number {
-  const [v, setV] = useState(0)
-  useEffect(() => subscribeSessionCwds(() => setV((n) => n + 1)), [])
-  return v
-}
+const useCwdVersion = store.useCwdVersion
 
-function useTakeoverCfg(): { takeover: boolean; autoRefresh: boolean } {
-  const [c, setC] = useState<{ takeover: boolean; autoRefresh: boolean }>({ takeover: cfg.takeover, autoRefresh: cfg.autoRefresh })
-  useEffect(() => subscribeCfg((v) => setC({ takeover: v.takeover, autoRefresh: v.autoRefresh })), [])
-  return c
-}
+const useTakeoverCfg = store.useTakeoverCfg
 
 /**
  * 地址 → {root, rel} 或拒绝原因。同时认 session / absolute 两种文件地址:
@@ -771,7 +739,7 @@ function resolveTakeoverTarget(
   const rawPath = parsed ? parsed.path : absolute!.path
   const p = rawPath.replace(/\\/g, '/')
   if (p === '') return { error: 'dir' }
-  const cwd = parsed ? (cwdFor(parsed.sessionId) ?? (parsed.sessionId === sessionId ? activeCwd : null)) : (sessionId ? cwdFor(sessionId) : null) ?? activeCwd ?? null
+  const cwd = parsed ? (cwdFor(parsed.sessionId) ?? (parsed.sessionId === sessionId ? store.getActiveCwd() : null)) : (sessionId ? cwdFor(sessionId) : null) ?? store.getActiveCwd() ?? null
   if (isAbsoluteFsPath(p)) {
     const abs = normalizeAbsPath(p)
     // 工作区内:root = cwd,rel = 相对部分
@@ -1112,7 +1080,7 @@ function FileTabBody(props: TabPropsLike) {
   }
 
   const insertRef = (): void => {
-    const useRel = cfg.refStyle === 'relative' && target.root === activeCwd
+    const useRel = getCfg().refStyle === 'relative' && target.root === store.getActiveCwd()
     const p = useRel ? displayPath(target.rel) : displayPath(`${target.root.replace(/\/+$/, '')}/${target.rel}`)
     getBridge()?.insert(`@${p}`)
   }
@@ -1349,11 +1317,10 @@ function ReviewTabBody(props: {
 }
 
 // ---------- 共享状态(面板开关 / 输入桥) ----------
-const openListeners = new Set<(v: boolean) => void>()
-let open = false
-const getOpen = (): boolean => open
-const setOpen = (v: boolean): void => { open = v; openListeners.forEach((fn) => fn(open)) }
-const subscribeOpen = (fn: (v: boolean) => void): (() => void) => { openListeners.add(fn); return () => { openListeners.delete(fn) } }
+// Delegates to store (single source of truth)
+const getOpen = store.getOpen
+const setOpen = store.setOpen
+const subscribeOpen = store.subscribeOpen
 // 打开/关闭右侧文件弹窗(纯 UI 状态,不驱动壳的 details 列)
 const toggleDrawer = (): void => { setOpen(!getOpen()) }
 // 关闭弹窗
@@ -1520,128 +1487,64 @@ interface WsBridge {
   /** 插入文本到输入框(光标处,退化末尾追加) */
   insert(text: string): void
 }
-let bridge: WsBridge | null = null
-const setBridge = (b: WsBridge | null): void => { bridge = b }
-const getBridge = () => bridge
+// Delegates to store
+const setBridge = store.setBridge
+const getBridge = store.getBridge
 
 // ---------- @ 触发源:工作区文件搜索 ----------
-interface FlatFile { rel: string; name: string; type: 'directory' | 'file'; path: string }
+type FlatFile = store.FlatFile
 
-/** 当前工作区根目录(Panel 打开/切换时同步;也可由 apply() 通过 sessions 服务自动推导) */
-let activeWorkspaceRoot: string | null = null
-const rootListeners = new Set<(r: string | null) => void>()
+/** 当前工作区根目录(Panel 打开/切换时同步;也可由 apply() 通过 sessions 服务自动推导)
+// Delegates to store */
 const setActiveRoot = (r: string | null): void => {
-  if (r !== activeWorkspaceRoot) {
-    activeWorkspaceRoot = r
-    rootListeners.forEach((fn) => fn(r))
+  const prev = store.getActiveWorkspaceRoot()
+  if (r !== prev) {
+    store.setActiveWorkspaceRoot(r)
     if (r !== null) invalidateFileCache() // 根目录变化时清除文件缓存
   }
 }
 
 /** 从 sessions 服务自动推导工作区根目录(面板未打开时的 fallback) */
-let sessionsCwdRoot: string | null = null
+const setSessionsCwdRoot = store.setSessionsCwdRoot
 
 /** 当前会话的 cwd(用于 @ 引用格式化:判断是否可用相对路径) */
-let activeCwd: string | null = null
-const cwdListeners = new Set<(c: string | null) => void>()
-function setActiveCwd(c: string | null): void {
-  if (c === activeCwd) return
-  activeCwd = c
-  cwdListeners.forEach((fn) => fn(c))
-}
+const setActiveCwd = store.setActiveCwd
 
 /** 当前会话 id(mainView 行;预览记忆按它分桶,切会话各恢复各的) */
-let activeSessionId: string | null = null
-const sessionIdListeners = new Set<(id: string | null) => void>()
-function setActiveSessionId(id: string | null): void {
-  if (id === activeSessionId) return
-  activeSessionId = id
-  sessionIdListeners.forEach((fn) => fn(id))
-}
-function getActiveSessionId(): string | null { return activeSessionId }
-/** 订阅当前会话 id(与 useActiveCwd 同款:模块级值 + 监听集合) */
-function useActiveSessionId(): string | null {
-  const [id, setId] = useState<string | null>(() => activeSessionId)
-  useEffect(() => {
-    const sync = (v: string | null): void => setId((prev) => (prev === v ? prev : v))
-    sessionIdListeners.add(sync)
-    sync(activeSessionId)
-    return () => { sessionIdListeners.delete(sync) }
-  }, [])
-  return id
-}
-/** 通知根目录订阅者(不碰文件缓存;缓存清除仍只归 setActiveRoot 管) */
-function emitRoot(): void {
-  const r = getEffectiveRoot()
-  rootListeners.forEach((fn) => fn(r))
-}
-function getEffectiveRoot(): string | null {
-  return activeWorkspaceRoot ?? sessionsCwdRoot
-}
+const setActiveSessionId = store.setActiveSessionId
+const getActiveSessionId = store.getActiveSessionId
+const useActiveSessionId = store.useActiveSessionId
+const emitRoot = store.emitRoot
+const getEffectiveRoot = (): string | null => store.getActiveWorkspaceRoot() ?? store.getSessionsCwdRoot()
+const useEffectiveRoot = store.useEffectiveRoot
+const useActiveCwd = store.useActiveCwd
 
-/**
- * 订阅有效工作区根目录。
- *
- * 背景(DSH 0.2.0 起):`shell.overlay` 等 slot 改传空 props(`renderSlot("shell.overlay", {})`),
- * 旧的 `props.useSessions` 注入不再存在(调用即 TypeError,整棵面板树崩溃)。
- * 改为订阅模块级 root(Panel 开关经 setActiveRoot 同步;sessions cwd 经 apply 订阅兜底)。
- */
-function useEffectiveRoot(): string | null {
-  const [root, setRoot] = useState<string | null>(() => getEffectiveRoot())
-  useEffect(() => {
-    const sync = (): void => {
-      const r = getEffectiveRoot()
-      setRoot((prev) => (prev === r ? prev : r))
-    }
-    rootListeners.add(sync)
-    sync()
-    return () => { rootListeners.delete(sync) }
-  }, [])
-  return root
-}
-
-/** 订阅当前会话 cwd(同上,不再经 slot props 注入) */
-function useActiveCwd(): string | null {
-  const [cwd, setCwd] = useState<string | null>(() => activeCwd)
-  useEffect(() => {
-    const sync = (c: string | null): void => setCwd((prev) => (prev === c ? prev : c))
-    cwdListeners.add(sync)
-    sync(activeCwd)
-    return () => { cwdListeners.delete(sync) }
-  }, [])
-  return cwd
-}
-
-/** 文件列表缓存:root → files */
-let fileCacheRoot: string | null = null
-let fileCache: FlatFile[] = []
-let fileCachePromise: Promise<FlatFile[]> | null = null
-
+/** 文件列表缓存:root → files (delegates to store) */
 async function fetchAllFiles(root: string): Promise<FlatFile[]> {
-  if (fileCacheRoot === root && fileCache.length > 0) return fileCache
-  if (fileCachePromise) return fileCachePromise
-  fileCachePromise = (async () => {
+  const cache = store.getFileCache()
+  if (cache.root === root && cache.files.length > 0) return cache.files
+  if (cache.promise) return cache.promise
+  const promise = (async () => {
     try {
-      // 增加深度和条目数限制，以支持更深层级的目录搜索
       const res = await api<TreeResult>('tree', { root, rel: '', depth: 10, maxEntries: 5000 })
       if (!res.ok || !res.entries) return []
       const files: FlatFile[] = res.entries.map((e) => ({
         rel: e.rel, name: e.name, type: e.type,
         path: root.replace(/\/+$/, '') + '/' + e.rel,
       }))
-      fileCacheRoot = root
-      fileCache = files
+      store.setFileCache({ root, files })
       return files
     } catch {
       return []
     } finally {
-      fileCachePromise = null
+      store.setFileCache({ promise: null })
     }
   })()
-  return fileCachePromise
+  store.setFileCache({ promise })
+  return promise
 }
 
-function invalidateFileCache(): void { fileCacheRoot = null; fileCache = [] }
+function invalidateFileCache(): void { store.setFileCache({ root: null, files: [] }) }
 
 // ---------- 会话头部工具区按钮(与 session log 同排:功能名称 + 图标胶囊) ----------
 // 开着再点 = 关闭(标准 toggle)。注意 CSS Module 类名经哈希,document 级 closest
@@ -1673,8 +1576,7 @@ function useGitBranchLabel(): string {
 }
 
 function HeaderAction() {
-  const [on, setOn] = useState(getOpen())
-  useEffect(() => subscribeOpen(setOn), [])
+  const on = store.useOpen()
   const label = useGitBranchLabel()
   return (
     <button type="button" data-dshwe-toggle="" className={C('dshwe-hicon') + (on ? ` ${C('dshwe-hicon-on')}` : '')}
@@ -1736,8 +1638,7 @@ function SelectRow(props: { label: string; caption?: string; value: string; opti
   )
 }
 function SettingsView() {
-  const [c, setC] = useState(getCfg())
-  useEffect(() => subscribeCfg(setC), [])
+  const c = store.useCfg()
   const refOpts = [
     { value: 'relative', label: tr('settings.refStyle.rel') },
     { value: 'absolute', label: tr('settings.refStyle.abs') },
@@ -1819,8 +1720,7 @@ function Panel(props: {
   const fontScale = [0.85, 1, 1.18, 1.36, 1.56][Math.min(Math.max(fontStep + 1, 0), 4)] ?? 1
   const fontDec = (): void => setFontStep((s) => Math.max(-1, s - 1))
   const fontInc = (): void => setFontStep((s) => Math.min(3, s + 1))
-  const [c, setC] = useState(getCfg())
-  useEffect(() => subscribeCfg(setC), [])
+  const c = store.useCfg()
 
   // 跟随开关:默认跟随当前会话 cwd;显式打开外部根目录(接管转交)后置 false,
   // 避免 cwd 同步 effect 把刚切到的外部根拉回会话工作区;切换会话时重置为跟随。
@@ -2610,9 +2510,7 @@ function DrawerRoot() {
     if (!fullscreen) setFullRect(measureFullscreen())
     setFullscreen((v) => !v)
   }
-  const [c, setC] = useState(getCfg())
-  useEffect(() => subscribeOpen(setOn), [])
-  useEffect(() => subscribeCfg(setC), [])
+  const c = store.useCfg()
   // 打开/收起动画:打开先挂载再置 shown,关闭保留挂载 ~200ms 让过渡播完
   useEffect(() => {
     if (on) {
@@ -2776,7 +2674,7 @@ function DrawerRoot() {
         const b = getBridge()
         if (b && payload.rel) {
           const root = payload.root ?? getEffectiveRoot()
-          const useRel = cfg.refStyle === 'relative' && root !== null && root === activeCwd
+          const useRel = getCfg().refStyle === 'relative' && root !== null && root === store.getActiveCwd()
           const absPath = root ? `${root.replace(/\/+$/, '')}/${payload.rel}` : payload.rel
           const p = useRel ? displayPath(payload.rel) : displayPath(absPath)
           b.insert(`@${p}/`)
@@ -2793,7 +2691,7 @@ function DrawerRoot() {
         const isDir = payload.type === 'directory'
         // 统一格式:尊重 refStyle 设置
         const root = payload.root ?? getEffectiveRoot()
-        const useRel = cfg.refStyle === 'relative' && root !== null && root === activeCwd
+        const useRel = getCfg().refStyle === 'relative' && root !== null && root === store.getActiveCwd()
         const absPath = root ? `${root.replace(/\/+$/, '')}/${payload.rel}` : payload.rel
         const p = useRel ? displayPath(payload.rel) : displayPath(absPath)
         b.insert(isDir ? `@${p}/` : `@${p}`)
@@ -2869,6 +2767,8 @@ interface CtxLike {
 export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight']
 
 export function apply(ctx: CtxLike): void {
+  store.resetExplorerStore()
+  syncHostCfg()
   sidebarRightSvc = (ctx.get('sidebarRight') as SidebarRightLike | undefined) ?? null
   const slots = ctx.get('slots') as SlotsLike | undefined
   if (slots === undefined) return
@@ -2925,9 +2825,9 @@ export function apply(ctx: CtxLike): void {
         }
         setActiveCwd(cwd)
         // 只在面板未主动设置根目录时使用 sessions cwd 作为 fallback
-        if (activeWorkspaceRoot === null) {
-          if (sessionsCwdRoot !== cwd) {
-            sessionsCwdRoot = cwd
+        if (store.getActiveWorkspaceRoot() === null) {
+          if (store.getSessionsCwdRoot() !== cwd) {
+            store.setSessionsCwdRoot(cwd)
             if (cwd !== null) {
               console.info('[dsh-file-pop] auto-discovered workspace root from session:', cwd)
             }
@@ -3029,10 +2929,10 @@ export function apply(ctx: CtxLike): void {
             const isDir = desc.endsWith('/')
             const rel = isDir ? desc.slice(0, -1) : desc
             // 从文件缓存查找对应的绝对路径
-            const cached = fileCache.find((f) => f.rel === rel)
+            const cached = store.getFileCache().files.find((f) => f.rel === rel)
             const absPath = cached?.path ?? rel
             const root = getEffectiveRoot()
-            const useRel = cfg.refStyle === 'relative' && root !== null && root === activeCwd
+            const useRel = getCfg().refStyle === 'relative' && root !== null && root === store.getActiveCwd()
             const p = useRel ? displayPath(rel) : displayPath(absPath)
             console.debug('[dsh-file-pop] @ onPick:', isDir ? `@${p}/` : `@${p}`)
             return { text: isDir ? `@${p}/` : `@${p}` }
@@ -3041,9 +2941,10 @@ export function apply(ctx: CtxLike): void {
           lexicon(_session) {
             // 返回文件路径,让 @path/to/file 被高亮装饰
             const root = getEffectiveRoot()
-            if (!root || fileCache.length === 0 || fileCacheRoot !== root) return undefined
+            const cache = store.getFileCache()
+            if (!root || cache.files.length === 0 || cache.root !== root) return undefined
             const paths: string[] = []
-            for (const f of fileCache) {
+            for (const f of cache.files) {
               paths.push(f.type === 'directory' ? `${f.rel}/` : f.rel)
               if (paths.length >= 500) break
             }
@@ -3094,8 +2995,8 @@ export function apply(ctx: CtxLike): void {
     style.setAttribute('data-dshwe-takeover-hover-suppress', '')
     style.textContent = '[data-changes-hover-preview]{display:none!important}html.dshwe-takeover-hide-sidebar [data-rightbar-col]{display:none!important}'
     const syncStyle = (): void => {
-      style.disabled = !cfg.takeover
-      if (!cfg.takeover) showSidebarColumn()
+      style.disabled = !getCfg().takeover
+      if (!getCfg().takeover) showSidebarColumn()
     }
     syncStyle()
     document.head.appendChild(style)
@@ -3104,7 +3005,7 @@ export function apply(ctx: CtxLike): void {
     // 绘制前,比正文挂载后的布局回调更早一拍。活动标签不是自己的(或已无
     // 活动标签)时必须恢复整列可见,不能只藏不恢复,否则展开按钮会消失。
     const observer = new MutationObserver(() => {
-      if (!cfg.takeover) return
+      if (!getCfg().takeover) return
       try {
         if (isOwnTab(sidebarRightSvc?.active?.())) hideSidebarColumn()
         else showSidebarColumn()
@@ -3113,7 +3014,7 @@ export function apply(ctx: CtxLike): void {
     observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['data-rightbar-open', 'data-sidebar-right-open', 'data-rightbar-collapsed'] })
     const offCfg = subscribeCfg(syncStyle)
     const guard = (e: Event): void => {
-      if (!cfg.takeover) return
+      if (!getCfg().takeover) return
       const t = e.target
       if (t instanceof Element && t.closest('[data-changed-files]') !== null) e.stopPropagation()
     }
@@ -3161,7 +3062,7 @@ export function apply(ctx: CtxLike): void {
       // 档位 extension 压过内置 fallback,pattern 长度相同时仍以档位胜出。
       patterns: ['dsh-resource://file/[\\s\\S]+'],
       priority: 'extension',
-      canOpen: (address) => cfg.takeover && (parseSessionFileAddress(address) !== undefined || parseAbsoluteFileAddress(address) !== undefined || parseChangesReviewAddress(address) !== undefined),
+      canOpen: (address) => getCfg().takeover && (parseSessionFileAddress(address) !== undefined || parseAbsoluteFileAddress(address) !== undefined || parseChangesReviewAddress(address) !== undefined),
       title: (address) => basenameOfAddress(address),
     }))
     ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
@@ -3178,7 +3079,7 @@ export function apply(ctx: CtxLike): void {
       multiple: true,
       patterns: ['dsh-resource://changes-review/**'],
       priority: 'extension',
-      canOpen: (address) => cfg.takeover && parseChangesReviewAddress(address) !== undefined,
+      canOpen: (address) => getCfg().takeover && parseChangesReviewAddress(address) !== undefined,
       title: (address) => {
         const c = parseChangesReviewAddress(address)
         return c === undefined ? address : tr('review.title', { turn: c.turn })

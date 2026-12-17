@@ -1,6 +1,6 @@
 # Ticket 02: Extract Panel State Machine
 
-## Status: pending
+## Status: claimed
 
 ## Spec
 docs/efforts/client-refactor/spec.md
