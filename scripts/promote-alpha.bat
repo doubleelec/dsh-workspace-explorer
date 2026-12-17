@@ -9,7 +9,7 @@ if "%ALPHA%"=="" (
   exit /b 1
 )
 echo alpha = %ALPHA%
-npm dist-tag add @doubleelec/dsh-file-pop@%ALPHA% latest
+npm dist-tag add @doubleelec/dsh-file-pop@%ALPHA% latest --registry https://registry.npmjs.org
 echo.
 echo === Done. Press any key to close. ===
 pause >nul
