@@ -15,12 +15,14 @@ import {
 } from './popupLayout'
 import * as store from './store'
 import { C } from './styles'
-import { MARKER, closeDrawer, getBridge, getCfg, getEffectiveRoot, getOpen } from './workspace'
+import { MARKER, closeDrawer, getBridge, getCfg, getEffectiveRoot } from './workspace'
 // ---------- 弹窗根:浮动面板,位于顶部 header 与输入框之间,带展开/收起动画 ----------
 // 注意:同 Panel,DSH 0.2 起 slot 传空 props,此处不再声明/透传 use* 注入。
 export function DrawerRoot() {
-  const [on] = useState(getOpen())
-  const [shown, setShown] = useState(getOpen())
+  // Drawer must follow the observable store: HeaderAction toggles store.open
+  // directly, and a one-time useState snapshot never re-renders this component.
+  const on = store.useOpen()
+  const [shown, setShown] = useState(on)
   const [closing, setClosing] = useState(false)
   const [rect, setRect] = useState({ top: 48, height: 480 })
   // 手动高度:localStorage 持久化,打开弹窗时恢复;双击拖拽条清除回自动

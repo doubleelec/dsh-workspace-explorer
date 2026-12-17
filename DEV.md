@@ -26,6 +26,10 @@ npm run build
 
 # 2) refresh 3090 — changes appear instantly (symlink, no reinstall, no restart)
 
+# optional: automated 3090 smoke test (build, start dev profile, open page with
+# Edge/Playwright, check the drawer/tabs, capture screenshots, stop dev profile)
+npm run test:dev3090
+
 # 3) after testing on 3090, ship to prod (one elevation, no npm publish needed;
 #    the script's preflight gate runs first and refuses on dependency/profile
 #    version mismatches — see "One-elevation prod install" step 0)
@@ -79,6 +83,7 @@ profile; dev must use `dsh --profile dev --port 3090`.
 - Edits not showing → you forgot `npm run build` (the symlink links the directory, it doesn't build).
 - Port 3090 busy → `netstat -ano | Select-String ':3090 '` then `taskkill /PID <PID> /F`.
 - Starting 3090: `dsh --profile dev --port 3090 --no-open` (flag form; `dsh --profile dev web --port 3090` errors with `too many arguments ... web`, and omitting `--port` does not bind 3090). The dev copy is a symlink to this repo, so a fresh build is served on the next page load — no reinstall needed.
+- Automated 3090 smoke test: `npm run test:dev3090`. It captures the signed startup URL from the dev-profile log, opens it with the installed Edge via Playwright, creates a session if needed, opens the drawer, checks the three panel tabs, and writes screenshots/report to `.tmp/dev-3090-e2e/`. It stops the dev server it started, but leaves an already-running 3090 untouched.
 
 ## Publishing to npm
 
