@@ -50,7 +50,7 @@ export type PanelEffect =
   | { kind: 'persist-session'; sessionId: string | null; root: string | null; preview: PanelPreviewRef | null; tab: PreviewTab }
   | { kind: 'sync-host-root'; root: string | null }
   | { kind: 'load-root'; root: string; expanded: string[] }
-  | { kind: 'open-pending'; entry: PanelEntry }
+  | { kind: 'open-pending'; entry: PanelEntry; resetViews: boolean }
   | { kind: 'restore-saved'; entry: PanelEntry; saved: SavedPreviewRef }
   | { kind: 'clear-saved-preview'; sessionId: string | null; root: string | null }
   | { kind: 'save-tab'; sessionId: string | null; root: string | null; tab: PreviewTab }
@@ -60,6 +60,9 @@ export type PanelAction =
   | { type: 'ROOT_CHANGED'; sessionId: string | null; root: string | null; workspaceRoot: string | null }
   | { type: 'FOLLOW_CWD'; root: string | null }
   | { type: 'SET_TAB'; tab: PreviewTab; sessionId: string | null; root: string | null }
+  | { type: 'SET_FOLLOW'; follow: boolean }
+  | { type: 'APPLY_RESTORE'; tab: PreviewTab; previewRef: PanelPreviewRef | null; followSessionRoot: boolean; handledOpenSeq: number }
+  | { type: 'PREVIEW_REF_SET'; ref: PanelPreviewRef | null }
   | { type: 'OPEN_PREVIEW'; entry: PanelEntry; previewRoot: string | null; sessionId: string | null; root: string | null }
   | { type: 'CLOSE_PREVIEW'; sessionId: string | null; root: string | null; workspaceRoot: string | null }
   | { type: 'PREVIEW_LOAD_FAILED'; sessionId: string | null; root: string | null; rel: string }
@@ -117,8 +120,10 @@ export function decideRootRestore(input: {
   handledOpenSeq: number
   currentPreview: PanelPreviewRef | null
   switchedSession: boolean
+  /** 同会话保留外部预览时保持的跟随状态(缺省 true)。 */
+  followSessionRoot?: boolean
 }): { tab: PreviewTab; previewRef: PanelPreviewRef | null; followSessionRoot: boolean; handledOpenSeq: number; effects: PanelEffect[] } {
-  const { sessionId, root, savedTab, savedPreview, pending, handledOpenSeq, currentPreview, switchedSession } = input
+  const { sessionId, root, savedTab, savedPreview, pending, handledOpenSeq, currentPreview, switchedSession, followSessionRoot = true } = input
   const effects: PanelEffect[] = []
 
   if (pending !== null && savedTab !== 'files' && sameRootPath(pending.root, root) && pending.seq > handledOpenSeq) {
@@ -129,7 +134,7 @@ export function decideRootRestore(input: {
       rel: pending.rel,
       size: null,
     }
-    effects.push({ kind: 'open-pending', entry })
+    effects.push({ kind: 'open-pending', entry, resetViews: false })
     effects.push({ kind: 'save-tab', sessionId, root, tab: 'preview' })
     return {
       tab: 'preview',
@@ -155,7 +160,7 @@ export function decideRootRestore(input: {
   // 同会话内、无切换时,内存预览是用户正在看的外部预览,保留内容只回文件页。
   const keepCurrent = !switchedSession && currentPreview !== null
   if (keepCurrent) {
-    return { tab: 'files', previewRef: currentPreview, followSessionRoot: true, handledOpenSeq, effects }
+    return { tab: 'files', previewRef: currentPreview, followSessionRoot, handledOpenSeq, effects }
   }
   const fallbackTab: PreviewTab = savedTab === 'preview' ? 'files' : (savedTab ?? 'files')
   return { tab: fallbackTab, previewRef: null, followSessionRoot: true, handledOpenSeq, effects }
@@ -166,6 +171,24 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelTrans
     case 'MARK_HANDLED':
       return { state: { ...state, handledOpenSeq: Math.max(state.handledOpenSeq, action.seq) }, effects: [] }
 
+    case 'SET_FOLLOW':
+      return { state: { ...state, followSessionRoot: action.follow }, effects: [] }
+
+    case 'APPLY_RESTORE':
+      return {
+        state: {
+          ...state,
+          tab: action.tab,
+          previewRef: action.previewRef,
+          followSessionRoot: action.followSessionRoot,
+          handledOpenSeq: Math.max(state.handledOpenSeq, action.handledOpenSeq),
+        },
+        effects: [],
+      }
+
+    case 'PREVIEW_REF_SET':
+      return { state: { ...state, previewRef: action.ref }, effects: [] }
+
     case 'SET_TAB':
       return {
         state: { ...state, sessionId: action.sessionId, root: action.root, tab: action.tab },
@@ -174,7 +197,7 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelTrans
 
     case 'FOLLOW_CWD': {
       if (!state.followSessionRoot) return { state, effects: [] }
-      if (action.root === state.root) return { state: { ...state }, effects: [] }
+      if (action.root === state.root) return { state, effects: [] }
       return { state: { ...state, root: action.root }, effects: [] }
     }
 
@@ -255,7 +278,7 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelTrans
           handledOpenSeq: req.seq,
         },
         effects: [
-          { kind: 'open-pending', entry },
+          { kind: 'open-pending', entry, resetViews: true },
           { kind: 'save-tab', sessionId: action.sessionId, root: action.root, tab: 'preview' },
         ],
       }
@@ -266,6 +289,7 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelTrans
       // 本动作只更新会话/根/工作区根标记与跟随重置;
       // 恢复决策由组件在 effect 中查 previewState 后调用 decideRootRestore 完成
       // (reducer 保持纯函数且不依赖 IO 快照,便于独立单测)。
+      // 切会话时旧会话 previewRef 立即清空,杜绝 carry-over(恢复决策随后按目标会话快照重建)。
       const switched = action.type === 'SESSION_CHANGED' && state.sessionId !== action.sessionId
       return {
         state: {
@@ -273,6 +297,7 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelTrans
           sessionId: action.sessionId,
           root: action.root,
           workspaceRoot: action.workspaceRoot,
+          previewRef: switched ? null : state.previewRef,
           followSessionRoot: switched ? true : state.followSessionRoot,
         },
         effects: [],

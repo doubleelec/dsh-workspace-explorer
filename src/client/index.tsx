@@ -20,6 +20,7 @@ import pkg from '../../package.json'
 import { clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from './previewState'
 import { isHtmlFile } from './html'
 import * as store from './store'
+import { decideRootRestore, initialPanelState, panelReducer, snapshotForPersist, type PanelAction, type PanelEffect, type PanelState, type PanelTransition } from './panelReducer'
 import { DiffHunks } from './reviewDiff'
 
 const MARKER = 'application/x-dsh-ws-file'
@@ -1686,8 +1687,6 @@ function Panel(props: {
   const cwd = useActiveCwd() ?? undefined
   // 当前会话 id(预览记忆分桶 key;未知时 previewState 退根目录桶)
   const sessionId = useActiveSessionId()
-  const sessionIdRef = useRef<string | null>(sessionId)
-  sessionIdRef.current = sessionId
   // 浏览滚动容器(文件树 / 预览正文):恢复时定位、离开时由 scroll 事件回写桶。
   // previewContainerRef 是外层 preview-tab(overflow:hidden,不可滚),只作查找根;
   // 真正可滚的是内层 md/pre,findPreviewScrollHost 在其后代里定位。
@@ -1704,14 +1703,34 @@ function Panel(props: {
   }, [])
 
   const effRoot = useEffectiveRoot()
-  const [root, setRoot] = useState<string | null>(() => effRoot)
+  // 会话/根/页签/预览恢复状态机(Ticket 02 接线):状态本源在此,无 ref 镜像。
+  // root/tab 等由 panelState 派生;dispatchPanel 同步计算 transition 并执行 effects,
+  // 命令式回调因此总能读到最新状态(替代原 tabRef/previewRef/followSessionRootRef 处理器)。
+  const panelRef = useRef<PanelState>(initialPanelState(sessionId, effRoot, cwd ?? effRoot, getSavedTab(getActiveSessionId(), getEffectiveRoot())))
+  const [panelTick, setPanelTick] = useState(0)
+  const panel = panelRef.current
+  void panelTick
+  const root = panel.root
+  const tab = panel.tab
+  const dispatchPanel = useCallback((action: PanelAction): PanelTransition => {
+    const transition = panelReducer(panelRef.current, action)
+    panelRef.current = transition.state
+    setPanelTick((n) => n + 1)
+    return transition
+  }, [])
+  const setRoot = useCallback((r: string | null): void => {
+    dispatchPanel({ type: panelRef.current.sessionId === null ? 'ROOT_CHANGED' : 'ROOT_CHANGED', sessionId: panelRef.current.sessionId, root: r, workspaceRoot: panelRef.current.workspaceRoot })
+  }, [dispatchPanel])
+  const setTab = useCallback((t: 'files' | 'preview' | 'settings'): void => {
+    const cur = panelRef.current
+    dispatchPanel({ type: 'SET_TAB', tab: t, sessionId: cur.sessionId, root: cur.root })
+  }, [dispatchPanel])
   const [dirs, setDirs] = useState<Record<string, { loading: boolean; error: string | null; entries: WsEntry[]; truncated: boolean }>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState('')
   const [preview, setPreview] = useState<{ entry: WsEntry; loading: boolean; data: PeekResult | null; error: string | null; page: number; mode: 'preview' | 'edit'; editContent: string; dirty: boolean; saving: boolean; saveError: string | null } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [selAnchor, setSelAnchor] = useState<string | null>(null)
-  const [tab, setTab] = useState<'files' | 'preview' | 'settings'>(() => getSavedTab(getActiveSessionId(), getEffectiveRoot()) ?? 'files')
   // MD/HTML 渲染视图切换(切文件时重置为渲染视图;重开弹窗时恢复记忆)
   const [mdView, setMdView] = useState<'rendered' | 'source'>(() => getSavedMdView())
   const [htmlView, setHtmlView] = useState<'rendered' | 'source'>(() => getSavedHtmlView())
@@ -1722,26 +1741,24 @@ function Panel(props: {
   const fontInc = (): void => setFontStep((s) => Math.min(3, s + 1))
   const c = store.useCfg()
 
-  // 跟随开关:默认跟随当前会话 cwd;显式打开外部根目录(接管转交)后置 false,
-  // 避免 cwd 同步 effect 把刚切到的外部根拉回会话工作区;切换会话时重置为跟随。
-  const followSessionRootRef = useRef(true)
-  const lastSessionIdRef = useRef<string | null>(sessionId)
-  const lastEffectSessionIdRef = useRef<string | null>(sessionId)
-  // 会话切换时重置跟随:放 effect 里做(渲染期副作用会被并发渲染丢弃而失效)
+  // 会话切换/根跟随:统一走状态机。切会话时 reducer 清 previewRef 并重置跟随,
+  // 随后根 effect 按目标会话快照做恢复决策(见下方 root effect)。跟随关闭时
+  // SESSION_CHANGED 仍重置跟随,但根 effect 的 FOLLOW_CWD 不再改根。
+  const prevSessionForPanelRef = useRef<string | null>(sessionId)
   useEffect(() => {
-    if (lastSessionIdRef.current !== sessionId) {
-      lastSessionIdRef.current = sessionId
-      followSessionRootRef.current = true
+    if (prevSessionForPanelRef.current !== sessionId) {
+      prevSessionForPanelRef.current = sessionId
+      dispatchPanel({ type: 'SESSION_CHANGED', sessionId, root: panelRef.current.root, workspaceRoot: (cwd ?? effRoot) ?? panelRef.current.workspaceRoot })
     }
-  }, [sessionId])
-  // root 默认跟随会话 cwd(下拉框已删:单工作区是唯一现实场景,多工作区边际收益不抵维护成本);
-  // 跟随关闭时(已显式打开外部根)不改根。
+  }, [sessionId, cwd, effRoot, dispatchPanel])
+  // root 默认跟随会话 cwd(单工作区唯一现实场景);跟随关闭时不改根。
   useEffect(() => {
-    if (!followSessionRootRef.current) return
+    if (!panelRef.current.followSessionRoot) return
     const cand = cwd ?? effRoot
-    if (cand !== root) setRoot(cand)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cwd, effRoot])
+    if (cand !== panelRef.current.root) {
+      dispatchPanel({ type: 'FOLLOW_CWD', root: cand })
+    }
+  }, [cwd, effRoot, dispatchPanel])
 
   const loadDir = useCallback(async (r: string, rel: string) => {
     setDirs((d) => ({ ...d, [rel]: { loading: true, error: null, entries: d[rel]?.entries ?? [], truncated: false } }))
@@ -1754,53 +1771,39 @@ function Panel(props: {
     }
   }, [])
 
-  // 离开当前会话/根目录前,把可见状态存回旧会话桶(切走再切回原样恢复);
-  // 状态全程只写 previewState,Panel 内不另存镜像——恢复以桶为准。
+  // 离开前持久化入参由状态机 snapshotForPersist 提供(tab/previewRef);
+  // 浏览位置(展开/滚动/搜索词)仍是展示状态,经 refs 镜像供 cleanup 读取。
   const expandedRef = useRef(expanded)
   expandedRef.current = expanded
   const filterRef = useRef(filter)
   filterRef.current = filter
   const treeScrollRef = useRef(0)
   const previewScrollRef = useRef(0)
-  const persistSessionState = useCallback((sid: string | null, r: string | null, previewOverride?: typeof preview | null): void => {
-    savePreviewTab(sid, r, tabRef.current)
-    const e = (previewOverride ?? previewRef.current)?.entry
-    // 预览按自身根保存:从 entry 绝对路径与 rel 反推,不要用其它记忆的根
-    const pRoot = e ? rootFromEntryPath(e.path, e.rel, r) : r
-    if (e && pRoot !== null) savePreviewRef(sid, pRoot, e.rel, e.name, e.size)
-    saveBrowse(sid, r, {
+  const persistPanelSnapshot = useCallback((snap: { sessionId: string | null; root: string | null; preview: { root: string; rel: string; name: string; size: number | null } | null; tab: 'files' | 'preview' | 'settings' }): void => {
+    savePreviewTab(snap.sessionId, snap.root, snap.tab)
+    if (snap.preview) {
+      savePreviewRef(snap.sessionId, snap.preview.root, snap.preview.rel, snap.preview.name, snap.preview.size)
+    }
+    saveBrowse(snap.sessionId, snap.root, {
       expanded: Object.keys(expandedRef.current).filter((k) => expandedRef.current[k]),
       treeScrollTop: treeScrollRef.current,
       previewScrollTop: previewScrollRef.current,
       filter: filterRef.current,
     })
   }, [])
-  const tabRef = useRef(tab)
-  // tabRef 只在 effect 里同步 state,禁止渲染期 `tabRef.current = tab`:
-  // 渲染期覆盖会把点击处理里刚钉的值(如点「文件」钉 files)刷回旧页签,
-  // 切根恢复分支因此抢页签 → 要点两次「文件」。改为提交后同步。
-  useEffect(() => { tabRef.current = tab }, [tab])
-  const previewRef = useRef(preview)
-  previewRef.current = preview
-  // 追踪当前会话的预览,用于离开会话时持久化。与 previewRef 不同:
-  // 会话切换时 previewRef 会被置空(避免旧预览 bleed),但 persistPreviewRef 保留
-  // 上一会话的预览供 cleanup 持久化,之后再清空。仅在同会话渲染时更新,
-  // 会话切换的那次渲染不更新,从而保留待持久化的旧预览。
-  const persistPreviewRef = useRef(preview)
-  if (lastEffectSessionIdRef.current === sessionId && preview !== null) {
-    persistPreviewRef.current = preview
-  }
 
+  // 根切换/会话切换恢复:决策走 decideRootRestore(纯函数),targets 均读目标会话快照。
+  // cleanup 用进入本轮 effect 时的状态机快照持久化旧会话(切走再切回原样恢复)。
+  // loadPreviewPage 在下方定义,经 ref 桥接(Ticket 03 将全量收敛)。
+  const loadPreviewPageRef = useRef<(entry: WsEntry, page: number, keepMode?: boolean) => Promise<boolean>>(async () => false)
   useEffect(() => {
     if (root === null) return
-    // 会话切换检测:切会话时丢弃上一会话残留在内存里的预览,回到新会话自己的
-    // 记忆(或清空),避免旧预览在新会话里继续显示。
-    const sessionChanged = lastEffectSessionIdRef.current !== sessionId
-    lastEffectSessionIdRef.current = sessionId
-    if (sessionChanged) previewRef.current = null
+    const prevSnapshot = snapshotForPersist(panelRef.current)
+    // 本轮 effect 视为"离开上一会话/根"的 cleanup 基准已由 prevSnapshot 捕获;
+    // 会话切换时 SESSION_CHANGED 已清 previewRef,这里按目标会话快照重建决策。
+    const switchedSession = prevSnapshot.sessionId !== sessionId
+    dispatchPanel({ type: 'ROOT_CHANGED', sessionId, root, workspaceRoot: cwd ?? effRoot ?? panelRef.current.workspaceRoot })
     setDirs({}); setSelected(new Set()); setSelAnchor(null)
-    // 恢复浏览位置(0.13.14):展开目录从桶还原并逐个加载,搜索词还原;
-    // 滚动在目录树渲染后(rAF)按桶值定位,加载未完时位置可能差几像素,可接受。
     const browse = getSavedBrowse(sessionId, root)
     const restoredExpanded: Record<string, boolean> = {}
     for (const rel of browse.expanded) restoredExpanded[rel] = true
@@ -1810,79 +1813,60 @@ function Panel(props: {
     for (const rel of browse.expanded) { if (rel !== '') void loadDir(root, rel) }
     treeScrollRef.current = browse.treeScrollTop
     previewScrollRef.current = browse.previewScrollTop
-    // 文件树滚动当帧定位;预览正文滚动在 loadPreviewPage 成功后对内层容器定位
-    // (外层 preview-tab 是 overflow:hidden,SPA 式写入无效——0.13.15 修正)
     const raf = requestAnimationFrame(() => {
       if (treeRef.current) treeRef.current.scrollTop = browse.treeScrollTop
     })
-    // 同会话同 root 才恢复上次预览(重开弹窗/切回该会话即回到上次文件);
-    // 没命中的会话(无记忆或文件已不存在/读失败在 loadPreviewPage 里回落)默认文件夹页,
-    // 不把上一个会话的 preview 页签带过去显空预览(0.13.13)。
-    // 若期间有接管转交请求待消费,以它为准,不恢复旧预览覆盖它。
-    const pending = getLatestPreviewOpenRequest()
-    // 用户刚钉了 files 时旧转交请求不抢页签(同恢复分支纪律)
-    if (pending !== null && getSavedTab(sessionId, root) !== 'files' && sameRootPath(pending.root, root) && pending.seq > handledOpenSeqRef.current) {
-      handledOpenSeqRef.current = pending.seq
-      void loadPreviewPage(
-        { name: pending.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${pending.rel}`, rel: pending.rel, size: null },
-        0,
-      )
-      tabRef.current = 'preview'
-      setTab('preview')
-      savePreviewTab(sessionId, root, 'preview')
-    } else {
-      const saved = getSavedPreview(sessionId, root)
-      // 用户刚点的「文件」已把页签钉为 files(tabRef)时不自动抢回 preview——
-      // 否则切根后的恢复分支 setTab('preview') 会弹回页签,表现为要点两次「文件」。
-      if (shouldRestorePreview(saved, root) && getSavedTab(sessionId, root) !== 'files') {
+    const decision = decideRootRestore({
+      sessionId,
+      root,
+      savedTab: getSavedTab(sessionId, root),
+      savedPreview: getSavedPreview(sessionId, root),
+      pending: getLatestPreviewOpenRequest(),
+      handledOpenSeq: panelRef.current.handledOpenSeq,
+      currentPreview: switchedSession ? null : panelRef.current.previewRef,
+      switchedSession,
+      followSessionRoot: panelRef.current.followSessionRoot,
+    })
+    dispatchPanel({ type: 'APPLY_RESTORE', tab: decision.tab, previewRef: decision.previewRef, followSessionRoot: decision.followSessionRoot, handledOpenSeq: decision.handledOpenSeq })
+    for (const effect of decision.effects) {
+      if (effect.kind === 'save-tab') savePreviewTab(effect.sessionId, effect.root, effect.tab)
+      else if (effect.kind === 'open-pending') {
+        void loadPreviewPageRef.current(effect.entry, 0)
+      } else if (effect.kind === 'restore-saved') {
         setMdView(getSavedMdView())
         setHtmlView(getSavedHtmlView())
-        setTab('preview')
-      // 恢复读失败(文件已删/不可读):清掉这条坏记忆并回文件夹页,不停在报错预览
-        void loadPreviewPage(
-          { name: saved.name, type: 'file', path: `${saved.root.replace(/\/+$/, '')}/${saved.rel}`, rel: saved.rel, size: saved.size },
-          0,
-        ).then(() => {
-          const cur = previewRef.current
-          if (cur !== null && cur.error !== null && cur.entry.rel === saved.rel) {
+        void loadPreviewPageRef.current(effect.entry, 0).then((ok) => {
+          if (!ok) {
+            dispatchPanel({ type: 'PREVIEW_LOAD_FAILED', sessionId, root, rel: effect.entry.rel })
             clearSavedPreview(sessionId, root)
             savePreviewTab(sessionId, root, 'files')
             setPreview(null)
-            setTab('files')
           }
         })
-      } else if (previewRef.current !== null) {
-        // 当前预览不在当前根下(工作区外文件,或切会话时上一个会话的预览)时保留它:
-        // 回「文件」切根回工作区不应清掉正在看的外部预览,点「预览」页签即回到它。
-        // 切会话时保留的是上个会话刚看的预览在内存里,持久化仍按 prevSid 分桶,
-        // 回到那个会话时 saved 恢复即可;此处只定页签为文件页,内容不动。
-        setTab('files')
-      } else {
-        setPreview(null)
-        setTab(getSavedTab(sessionId, root) === 'preview' ? 'files' : (getSavedTab(sessionId, root) ?? 'files'))
       }
     }
-    // 同步工作区根目录给 @ 触发源
+    if (decision.previewRef === null && decision.effects.every((e) => e.kind !== 'open-pending' && e.kind !== 'restore-saved')) {
+      setPreview(null)
+    }
     setActiveRoot(root)
-    const prevSid = sessionId
-    const prevRoot = root
     return () => {
       cancelAnimationFrame(raf)
-      persistSessionState(prevSid, prevRoot, persistPreviewRef.current)
-      persistPreviewRef.current = null
+      // 用进入本轮前的快照持久化旧会话/旧根;浏览位置读展示镜像最新值。
+      persistPanelSnapshot(prevSnapshot)
       setActiveRoot(null)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [root, sessionId, loadDir])
+  }, [root, sessionId, loadDir, dispatchPanel, persistPanelSnapshot, cwd, effRoot])
 
   // 噪声目录开关变化时,重新加载已展开的目录 + 清除 @ 触发源的文件缓存
+  const prevHideNoiseRef = useRef(c.hideNoise)
   useEffect(() => {
+    if (prevHideNoiseRef.current === c.hideNoise) return
+    prevHideNoiseRef.current = c.hideNoise
     if (root === null) return
     void loadDir(root, '')
-    Object.keys(expanded).forEach((rel) => { if (rel !== '') void loadDir(root, rel) })
+    Object.keys(expandedRef.current).forEach((rel) => { if (rel !== '') void loadDir(root, rel) })
     invalidateFileCache()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [c.hideNoise])
+  }, [c.hideNoise, root, loadDir])
 
   const toggle = (rel: string): void => {
     const willExpand = !expanded[rel]
@@ -1947,6 +1931,7 @@ function Panel(props: {
       }))
     }
   }, [root])
+  useEffect(() => { loadPreviewPageRef.current = async (entry, page, keepMode) => { await loadPreviewPage(entry, page, keepMode); return true } }, [loadPreviewPage])
   // 预览自身的根目录:从当前预览 entry 的绝对路径与 rel 反推(同一文件必然对齐);
   // 工作区外文件预览时文件树根已切回工作区,peek/write 必须用预览自身根。
   const previewRoot = preview ? rootFromEntryPath(preview.entry.path, preview.entry.rel, root) : null
@@ -1967,22 +1952,21 @@ function Panel(props: {
   // Panel 挂载晚于请求时靠 latest 留存补执行;root 不一致时只切根不标已处理,
   // 等 root effect 的 pending 分支真正打开时再标——提前标 handled 会让切根后
   // 的 pending 分支因 seq 已处理跳过(只切目录没内容)。
-  // 消费入口先切页签(并同步 tabRef),避免根切换恢复分支把页签写回「文件」。
-  const handledOpenSeqRef = useRef(0)
+  const handledOpenSeqRef = useRef(panelRef.current.handledOpenSeq)
+  useEffect(() => { handledOpenSeqRef.current = panelRef.current.handledOpenSeq }, [panelTick])
   const consumeOpenRequest = useCallback((req: { root: string; rel: string; name: string; seq: number }): void => {
     if (req.seq <= handledOpenSeqRef.current) return
     // 显式打开请求:停留在该根,不再被会话 cwd 同步拉回
-    followSessionRootRef.current = false
-    tabRef.current = 'preview'
+    dispatchPanel({ type: 'SET_FOLLOW', follow: false })
     setTab('preview')
     savePreviewTab(sessionId, root, 'preview')
     if (root === null || !sameRootPath(req.root, root)) {
       if (root === null || !sameRootPath(req.root, root)) setRoot(req.root)
       return
     }
-    handledOpenSeqRef.current = req.seq
+    dispatchPanel({ type: 'MARK_HANDLED', seq: req.seq })
     openPreview({ name: req.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${req.rel}`, rel: req.rel, size: null })
-  }, [root, loadPreviewPage])
+  }, [root, loadPreviewPage, dispatchPanel, sessionId])
   useEffect(() => {
     const off = subscribePreviewOpen(consumeOpenRequest)
     const latest = getLatestPreviewOpenRequest()
@@ -2369,8 +2353,7 @@ function Panel(props: {
                 setPreview(null); clearSavedPreview(sessionId, root)
                 // 关闭外部预览同样回到工作区文件页(与「文件」tab 同逻辑)
                 // 先钉页签再切根,避免恢复分支抢回 preview(连点两次的同因)
-                tabRef.current = 'files'
-                followSessionRootRef.current = true
+                dispatchPanel({ type: 'SET_FOLLOW', follow: true })
                 const wsRoot = cwd ?? effRoot
                 if (wsRoot && root !== null && !sameRootPath(wsRoot, root)) setRoot(wsRoot)
                 setTab('files'); savePreviewTab(sessionId, wsRoot ?? root, 'files')
@@ -2447,9 +2430,8 @@ function Panel(props: {
           onClick={() => {
             // 回到「文件」:停留在外部根只对预览有意义,切回文件应回到会话工作区
             // 先钉页签再切根:根恢复分支读到 files 就不抢回 preview(连点两次的根因)
-            tabRef.current = 'files'
+            dispatchPanel({ type: 'SET_FOLLOW', follow: true })
             savePreviewTab(sessionId, cwd ?? effRoot ?? root, 'files')
-            followSessionRootRef.current = true
             const wsRoot = cwd ?? effRoot
             if (wsRoot && root !== null && !sameRootPath(wsRoot, root)) setRoot(wsRoot)
             setTab('files'); savePreviewTab(sessionId, wsRoot ?? root, 'files')

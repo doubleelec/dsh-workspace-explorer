@@ -56,6 +56,7 @@ export type PanelEffect = {
 } | {
     kind: 'open-pending';
     entry: PanelEntry;
+    resetViews: boolean;
 } | {
     kind: 'restore-saved';
     entry: PanelEntry;
@@ -88,6 +89,18 @@ export type PanelAction = {
     tab: PreviewTab;
     sessionId: string | null;
     root: string | null;
+} | {
+    type: 'SET_FOLLOW';
+    follow: boolean;
+} | {
+    type: 'APPLY_RESTORE';
+    tab: PreviewTab;
+    previewRef: PanelPreviewRef | null;
+    followSessionRoot: boolean;
+    handledOpenSeq: number;
+} | {
+    type: 'PREVIEW_REF_SET';
+    ref: PanelPreviewRef | null;
 } | {
     type: 'OPEN_PREVIEW';
     entry: PanelEntry;
@@ -137,6 +150,8 @@ export declare function decideRootRestore(input: {
     handledOpenSeq: number;
     currentPreview: PanelPreviewRef | null;
     switchedSession: boolean;
+    /** 同会话保留外部预览时保持的跟随状态(缺省 true)。 */
+    followSessionRoot?: boolean;
 }): {
     tab: PreviewTab;
     previewRef: PanelPreviewRef | null;
