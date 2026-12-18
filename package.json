@@ -83,7 +83,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "test:dev3090": "node scripts/test-dev-3090.mjs"
+    "test:dev3090": "node scripts/test-dev-3090.mjs",
+    "test:cov": "vitest run --coverage"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
@@ -100,6 +101,7 @@
     "@testing-library/react": "^14.3.1",
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.1",
+    "@vitest/coverage-v8": "^4.1.11",
     "cordis": "^4.0.0-rc.7",
     "jsdom": "^26.1.0",
     "lightningcss": "^1.33.0",

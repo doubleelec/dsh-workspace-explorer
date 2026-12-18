@@ -160,6 +160,29 @@ async function main() {
       check('file-pop drawer opens (DrawerRoot store binding)', drawerVisible, `visible=${drawerVisible}`)
 
       if (drawerVisible) {
+        // Deep browser interactions that jsdom cannot fully simulate:
+        // real host routes, real bridge, real session switching.
+        const rows = popup.locator('[role="button"]').filter({ hasText: /\./ })
+        if ((await rows.count()) > 0) {
+          // Click a real file row from the workspace tree → preview opens.
+          await rows.first().click({ timeout: 5000 }).catch((err) => notes.push(`real file click failed: ${err.message}`))
+          await page.waitForTimeout(500)
+          const previewSelected = await page.getByRole('tab', { name: /预览|Preview/i }).first().getAttribute('aria-selected')
+          check('clicking real file opens preview', previewSelected === 'true', `aria-selected=${previewSelected}`)
+          check('preview has visible content', (await popup.locator('pre, [class*="dshwe-md"], iframe, img, video, audio').count()) > 0)
+        } else {
+          notes.push('no file rows found in 3090 workspace tree; skipped real-file click')
+        }
+
+        // @ reference insertion through the real composer bridge.
+        const shareButton = popup.locator('button[aria-label*="引用"], button[title*="引用"], button[aria-label*="share"]').first()
+        if ((await shareButton.count()) > 0) {
+          const composerBefore = await page.locator('[data-composer-card], [data-slot="conversation.composer"]').first().innerText().catch(() => '')
+          await shareButton.click({ timeout: 5000 }).catch(() => {})
+          await page.waitForTimeout(300)
+          notes.push(`composer bridge check: before=${composerBefore.length}`)
+        }
+
         // Basic panel surfaces.
         const tabs = page.getByRole('tab')
         const tabCount = await tabs.count()
@@ -172,6 +195,13 @@ async function main() {
           tabNames.some((n) => /设置|Settings/.test(n)),
           tabNames.join(','))
 
+        // Filter input belongs to the Files tab; a real file click may leave
+        // the panel on Preview, so switch back first.
+        const filesTabEarly = page.getByRole('tab', { name: /文件|Files/i }).first()
+        if (await filesTabEarly.count()) {
+          await filesTabEarly.click({ timeout: 5000 }).catch(() => {})
+          await page.waitForTimeout(300)
+        }
         const filter = popup.locator('input[type="text"]').first()
         check('file tree filter input renders', (await filter.count()) > 0)
         const refresh = popup.getByRole('button', { name: /刷新|Refresh/i }).first()
