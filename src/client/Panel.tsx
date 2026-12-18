@@ -122,6 +122,9 @@ export function Panel(props: {
   dirsRef.current = dirs
   const previewRef = useRef(preview)
   previewRef.current = preview
+  // 每次发起预览加载都带一个序号;只有最后一次请求可以写入预览状态。
+  // 全局刷新会再次读取当前文件,旧请求后到时不能覆盖已刷新的内容。
+  const previewLoadSeqRef = useRef(0)
   // MD/HTML 渲染视图切换(切文件时重置为渲染视图;重开弹窗时恢复记忆)
   const [mdView, setMdView] = useState<'rendered' | 'source'>(() => getSavedMdView())
   const [htmlView, setHtmlView] = useState<'rendered' | 'source'>(() => getSavedHtmlView())
@@ -250,6 +253,7 @@ export function Panel(props: {
     // effect 之前,新根首轮恢复若沿用桥就会按旧 root 发请求。此处显式更新,
     // 使 restore-saved/open-pending 在同一 effect tick 内拿到当前根版本。
     loadPreviewPageRef.current = async (entry, page, keepMode) => {
+      const seq = ++previewLoadSeqRef.current
       const currentRoot = panelRef.current.root
       const tooLarge = (entry.size ?? 0) > WHOLE_MAX
       const pRoot = rootFromEntryPath(entry.path, entry.rel, null) ?? currentRoot ?? ''
@@ -265,6 +269,7 @@ export function Panel(props: {
           ? await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, offset: page * 200, limit: 200 })
           : await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, whole: true })
         if (!res.ok) throw new Error(res.error ?? 'unknown')
+        if (seq !== previewLoadSeqRef.current) return true
         setPreview((prev) => ({
           entry, loading: false, data: res, error: null, page,
           mode: prev?.entry.rel === entry.rel ? prev.mode : 'preview',
@@ -283,6 +288,7 @@ export function Panel(props: {
         }
         return true
       } catch (err) {
+        if (seq !== previewLoadSeqRef.current) return false
         setPreview((prev) => ({
           entry, loading: false, data: null, error: String((err as Error)?.message ?? err), page,
           mode: prev?.entry.rel === entry.rel ? prev.mode : 'preview',
@@ -364,9 +370,14 @@ export function Panel(props: {
     if (root === null) return
     void loadDir(root, '')
     Object.keys(expanded).forEach((rel) => { if (rel !== '') void loadDir(root, rel) })
+    const cur = previewRef.current
+    // 未保存的编辑不能被静默覆盖;其余状态按磁盘内容重读且保持当前模式。
+    if (cur !== null && !(cur.mode === 'edit' && cur.dirty)) {
+      void loadPreviewPageRef.current(cur.entry, cur.page, true)
+    }
   }
 
-  // ---------- 右键文件操作:复制 / 剪切 / 粘贴 / 改名 ----------
+  // ---------- 右键文件操作:复制 / 剪切 / 粘贴 / 改名 / 删除 ----------
   type OpPair = { from: string; to: string }
   type OpResult = { ok: boolean; error?: string; rel?: string; moved?: OpPair[]; copied?: OpPair[] }
   const nameFromRel = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1)
@@ -411,7 +422,7 @@ export function Panel(props: {
     setOpError(null)
     setMenu({
       x: rect ? Math.max(4, Math.min(ev.clientX - rect.left, Math.max(4, rect.width - 156))) : ev.clientX,
-      y: rect ? Math.max(4, Math.min(ev.clientY - rect.top, Math.max(4, rect.height - 140))) : ev.clientY,
+      y: rect ? Math.max(4, Math.min(ev.clientY - rect.top, Math.max(4, rect.height - 176))) : ev.clientY,
       target,
     })
   }
@@ -473,6 +484,30 @@ export function Panel(props: {
     }
   }
 
+  const deleteSelection = async (): Promise<void> => {
+    if (root === null || menu === null) return
+    const rels = menu.target !== null && !selected.has(menu.target.rel) ? [menu.target.rel] : [...selected]
+    if (rels.length === 0) return
+    if (!window.confirm(tr('ops.confirm.delete', { n: rels.length }))) { setMenu(null); return }
+    setMenu(null)
+    try {
+      const res = await api<{ ok: boolean; error?: string; deleted?: string[] }>('delete', { root, sources: rels })
+      if (!res.ok) { setOpError(opErrorText(res.error)); return }
+      setSelected(new Set())
+      setSelAnchor(null)
+      // 预览文件被删除则清空预览,避免继续指向不存在的路径。
+      const cur = previewRef.current
+      if (cur !== null && (res.deleted ?? []).includes(cur.entry.rel)) {
+        dispatchPanel({ type: 'PREVIEW_REF_SET', ref: null })
+        savePreviewRef(sessionId, root, '', '', 0)
+      }
+      invalidateFileCache()
+      for (const rel of Object.keys(dirsRef.current)) void loadDir(root, rel)
+    } catch (err) {
+      setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
+    }
+  }
+
   const refPath = (entry: WsEntry): string => (c.refStyle === 'relative' && root === cwd) ? displayPath(entry.rel) : displayPath(entry.path)
   /** 生成 @引用 文本:目录带 / 后缀,文件带扩展名 */
   const refAt = (entry: WsEntry): string => entry.type === 'directory' ? `@${refPath(entry)}/` : `@${refPath(entry)}`
@@ -483,6 +518,7 @@ export function Panel(props: {
   // (512KB 约装 25 万字,已覆盖绝大多数文档;上限与 host WHOLE_MAX_BYTES 一致,
   //  更大时 whole 自动回落分页,MD 渲染门限 hasMore!==true 照旧生效)
   const loadPreviewPage = useCallback(async (entry: WsEntry, page: number, keepMode = false): Promise<void> => {
+    const seq = ++previewLoadSeqRef.current
     setPreview((prev) => ({
       entry, loading: true, data: null, error: null, page,
       mode: keepMode && prev?.entry.rel === entry.rel ? prev.mode : 'preview',
@@ -499,6 +535,7 @@ export function Panel(props: {
         ? await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, offset: page * 200, limit: 200 })
         : await api<PeekResult>('peek', { root: pRoot, rel: entry.rel, whole: true })
       if (!res.ok) throw new Error(res.error ?? 'unknown')
+      if (seq !== previewLoadSeqRef.current) return
       setPreview((prev) => ({
         entry, loading: false, data: res, error: null, page,
         mode: prev?.entry.rel === entry.rel ? prev.mode : 'preview',
@@ -519,6 +556,7 @@ export function Panel(props: {
         })
       }
     } catch (err) {
+      if (seq !== previewLoadSeqRef.current) return
       setPreview((prev) => ({
         entry, loading: false, data: null, error: String((err as Error)?.message ?? err), page,
         mode: prev?.entry.rel === entry.rel ? prev.mode : 'preview',
@@ -1101,6 +1139,9 @@ export function Panel(props: {
             onClick={() => void pasteAt()}>{tr('ops.paste')}</button>
           <button type="button" role="menuitem" disabled={menu.target === null}
             onClick={() => { if (menu.target !== null) startRename(menu.target) }}>{tr('ops.rename')}</button>
+          <button type="button" role="menuitem" className={C('dshwe-menu-danger')}
+            disabled={selected.size === 0 && menu.target === null}
+            onClick={() => void deleteSelection()}>{tr('ops.delete')}</button>
         </div>
       ) : null}
     </div>

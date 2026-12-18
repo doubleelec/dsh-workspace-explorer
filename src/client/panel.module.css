@@ -101,6 +101,7 @@
 .dshwe-menu button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.14)); }
 .dshwe-menu button:disabled { opacity: .4; cursor: not-allowed; }
 .dshwe-menu button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4176e6); outline-offset: -2px; }
+.dshwe-menu button.dshwe-menu-danger { color: var(--dsw-alias-state-error-primary, #e5484d); }
 .dshwe-rename-input {
   flex: 1; min-width: 0; height: 24px; padding: 0 6px;
   background: var(--dsw-alias-bg-layer-1, #222); color: var(--dsw-alias-label-primary, #e8e8e8);

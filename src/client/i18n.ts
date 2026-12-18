@@ -7,7 +7,7 @@ export const NS = 'dsh-file-pop'
 export const DICTS: Record<string, Record<string, string>> = {
   zh: {
     'panel.title': '工作区文件', 'ws.current': '当前目录', 'search.ph': '搜索文件(仅已加载目录)…',
-    hint: '右键:复制/剪切/粘贴/改名 | 点击文件:预览 | ↙ 或拖拽:插入对话 | Shift/Ctrl + 点击:多选', 'empty.title': '还没有可浏览的工作区。选择一个项目文件夹,即可在这里查看目录文件。',
+    hint: '右键:复制/剪切/粘贴/改名/删除 | 点击文件:预览 | ↙ 或拖拽:插入对话 | Shift/Ctrl + 点击:多选', 'empty.title': '还没有可浏览的工作区。选择一个项目文件夹,即可在这里查看目录文件。',
     'empty.add': '+ 选择文件夹作为工作区', 'loading.ws': '正在加载工作区…', hit: '匹配 {n} 项',
     'hit.none': '没有匹配「{q}」的文件(搜索范围:已加载目录)', truncated: '已截断,仅显示前 {n} 项',
     loading: '加载中…', 'load.fail': '加载失败: ', read: '读取中…', 'read.fail': '读取失败: ',
@@ -64,7 +64,8 @@ export const DICTS: Record<string, Record<string, string>> = {
     'star.ask': '⭐ 授人 Star，手留余香',
     'star.cta': '★ 给一颗 Star',
     'drawer.tip': '文件目录', 'drawer.open': '打开文件抽屉', 'drawer.label': '工作区文件',
-    'ops.copy': '复制', 'ops.cut': '剪切', 'ops.paste': '粘贴', 'ops.rename': '改名',
+    'ops.copy': '复制', 'ops.cut': '剪切', 'ops.paste': '粘贴', 'ops.rename': '改名', 'ops.delete': '删除',
+    'ops.confirm.delete': '确定删除选中的 {n} 项？此操作不可撤销。',
     'ops.fail': '操作失败: ', 'ops.err.exists': '目标已存在同名项，未做任何改动',
     'ops.err.intoSelf': '不能把目录放到它自己内部', 'ops.err.duplicate': '多个来源重名，未做任何改动',
     'ops.err.badName': '名字无效（不能含 / 或控制字符）', 'ops.err.invalid': '路径或目标无效',
@@ -72,7 +73,7 @@ export const DICTS: Record<string, Record<string, string>> = {
   },
   en: {
     'panel.title': 'Workspace Files', 'ws.current': 'Current dir', 'search.ph': 'Search files (loaded dirs only)…',
-    hint: 'Right-click: copy/cut/paste/rename | Click file: preview | ↙ or drag: insert | Shift/Ctrl + click: multi-select', 'empty.title': 'No browsable workspace yet. Pick a project folder to view its files.',
+    hint: 'Right-click: copy/cut/paste/rename/delete | Click file: preview | ↙ or drag: insert | Shift/Ctrl + click: multi-select', 'empty.title': 'No browsable workspace yet. Pick a project folder to view its files.',
     'empty.add': '+ Choose a folder as workspace', 'loading.ws': 'Loading workspaces…', hit: '{n} match(es)',
     'hit.none': 'No files match "{q}" (search covers loaded dirs)', truncated: 'Truncated: showing the first {n}',
     loading: 'Loading…', 'load.fail': 'Load failed: ', read: 'Reading…', 'read.fail': 'Read failed: ',
@@ -129,7 +130,8 @@ export const DICTS: Record<string, Record<string, string>> = {
     'star.ask': '⭐ Give Stars, keep the fragrance',
     'star.cta': '★ Give a Star',
     'drawer.tip': 'Files', 'drawer.open': 'Open files drawer', 'drawer.label': 'Workspace Files',
-    'ops.copy': 'Copy', 'ops.cut': 'Cut', 'ops.paste': 'Paste', 'ops.rename': 'Rename',
+    'ops.copy': 'Copy', 'ops.cut': 'Cut', 'ops.paste': 'Paste', 'ops.rename': 'Rename', 'ops.delete': 'Delete',
+    'ops.confirm.delete': 'Delete {n} selected item(s)? This cannot be undone.',
     'ops.fail': 'Operation failed: ', 'ops.err.exists': 'A target with the same name exists; nothing was changed',
     'ops.err.intoSelf': 'A folder cannot be moved or copied into itself', 'ops.err.duplicate': 'Sources share a target name; nothing was changed',
     'ops.err.badName': 'Invalid name (no / or control characters)', 'ops.err.invalid': 'Invalid path or target',

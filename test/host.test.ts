@@ -45,6 +45,14 @@ async function callFileRoute(path: string, body: Record<string, unknown>): Promi
   return JSON.parse(out)
 }
 
+async function opsFixture() {
+  await mkdir(join(dir, 'src'))
+  await mkdir(join(dir, 'src', 'nested'))
+  await mkdir(join(dir, 'dest'))
+  await writeFile(join(dir, 'src', 'a.txt'), 'a')
+  await writeFile(join(dir, 'src', 'nested', 'b.txt'), 'b')
+}
+
 beforeEach(async () => {
   cfg.max = originalMax
   cfg.ignore = originalIgnore.slice()
@@ -235,22 +243,8 @@ describe('readLinesPage (small file)', () => {
 })
 
 describe('peek whole 上限(预览整读 ≤512KB,超限回落分页)', () => {
-  // 直接驱动 /dsh-we/api/peek 路由:whole:true 在 512KB 内回全文,超限回落分页。
-  // 回归:32KB< size ≤512KB 的 md 曾被截断为第一页(hasMore=true),导致渲染门限进不去。
   async function callPeek(body: Record<string, unknown>): Promise<Record<string, any>> {
-    const plugin = (await import('../src/index')).default as any
-    const routes: any[] = []
-    plugin.apply(fakeWebCtx(routes))
-    const peek = routes.find((r) => r.path === '/dsh-we/api/peek')!.handler
-    const raw = JSON.stringify(body)
-    const req: any = {
-      url: '/dsh-we/api/peek', method: 'POST', headers: {},
-      async *[Symbol.asyncIterator]() { yield raw },
-    }
-    let out = ''
-    const res: any = { statusCode: 200, writeHead(s: number) { this.statusCode = s }, end(b: any) { out = String(b) } }
-    await peek(req, res)
-    return JSON.parse(out)
+    return callFileRoute('peek', body)
   }
 
   it('100KB 文件 whole:true 返回全文(hasMore=false)', async () => {
@@ -414,9 +408,8 @@ describe('api/media (streamed media + Range)', () => {
     headers: Record<string, string>
     body: Buffer
   }> {
-    const plugin = (await import('../src/index')).default as any
     const routes: any[] = []
-    plugin.apply(fakeWebCtx(routes))
+    ;(plugin as any).apply(fakeWebCtx(routes))
     const media = routes.find((r) => r.path === '/dsh-we/api/media')!.handler
     const chunks: Buffer[] = []
     const resHeaders: Record<string, string> = {}
@@ -465,7 +458,6 @@ describe('api/media (streamed media + Range)', () => {
   })
 
   it('streams a file above the old 64MB cap without buffering (no 413)', async () => {
-    // 稀疏文件占位:只验证不再因大小被拒,不实际落盘 65MB 数据。
     const { truncate } = await import('node:fs/promises')
     const p = join(dir, 'big.mp4')
     await writeFile(p, Buffer.from('ftyp'))
@@ -500,9 +492,6 @@ describe('parseRange', () => {
 })
 
 describe('路由注册生命周期(重载不残留 → 不撞 duplicate exact route)', () => {
-  // 真实 webServer.register 返回 disposer 且对重复 exact 路径抛错。
-  // apply 必须用 ctx.effect 持有 disposer:插件重组/重载时 effect 清理先删旧路由,
-  // 否则第二次 apply() 注册第一条 /dsh-we/api/config 即因残留而整个失败。
   function fakeCtx() {
     const paths = new Set<string>()
     const cleanups: Array<() => void> = []
@@ -528,7 +517,6 @@ describe('路由注册生命周期(重载不残留 → 不撞 duplicate exact ro
     const firstPaths = [...paths]
     expect(firstPaths.length).toBeGreaterThan(0)
     expect(firstPaths).toContain('/dsh-we/api/config')
-    // 模拟重组/重载:ctx.effect 的清理先执行(顺序与 Cordis 一致)
     cleanups.splice(0).forEach((fn) => fn())
     expect(paths.size).toBe(0)
     expect(() => (plugin as any).apply(ctx)).not.toThrow()
@@ -549,7 +537,6 @@ describe('路由注册生命周期(重载不残留 → 不撞 duplicate exact ro
       effect(fn: any) { fn() },
     }
     expect(() => (plugin as any).apply(ctx)).toThrow('boom midway')
-    // /dsh-we/api/config 在 peek 之前已注册成功,失败回滚必须把它也摘掉
     expect(paths.size).toBe(0)
   })
 
@@ -610,16 +597,8 @@ describe('file operations: rename', () => {
 })
 
 describe('file operations: copy and move', () => {
-  async function fixture() {
-    await mkdir(join(dir, 'src'))
-    await mkdir(join(dir, 'src', 'nested'))
-    await mkdir(join(dir, 'dest'))
-    await writeFile(join(dir, 'src', 'a.txt'), 'a')
-    await writeFile(join(dir, 'src', 'nested', 'b.txt'), 'b')
-  }
-
   it('copies a file into a directory without removing the source', async () => {
-    await fixture()
+    await opsFixture()
     const res = await callFileRoute('copy', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
     expect(res).toMatchObject({ ok: true, copied: [{ from: 'src/a.txt', to: 'dest/a.txt' }] })
     await expect(readFile(join(dir, 'dest', 'a.txt'), 'utf-8')).resolves.toBe('a')
@@ -627,14 +606,14 @@ describe('file operations: copy and move', () => {
   })
 
   it('copies a directory recursively', async () => {
-    await fixture()
+    await opsFixture()
     const res = await callFileRoute('copy', { root: dir, sources: ['src'], destRel: 'dest' })
     expect(res.ok).toBe(true)
     await expect(readFile(join(dir, 'dest', 'src', 'nested', 'b.txt'), 'utf-8')).resolves.toBe('b')
   })
 
   it('refuses to overwrite an existing target', async () => {
-    await fixture()
+    await opsFixture()
     await writeFile(join(dir, 'dest', 'a.txt'), 'existing')
     const res = await callFileRoute('copy', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
     expect(res).toMatchObject({ ok: false, error: 'target-exists' })
@@ -642,13 +621,13 @@ describe('file operations: copy and move', () => {
   })
 
   it('rejects copying a directory into itself', async () => {
-    await fixture()
+    await opsFixture()
     const res = await callFileRoute('copy', { root: dir, sources: ['src'], destRel: 'src/nested' })
     expect(res).toMatchObject({ ok: false, error: 'into-self' })
   })
 
   it('preflights duplicate target names before copying anything', async () => {
-    await fixture()
+    await opsFixture()
     await mkdir(join(dir, 'other'))
     await writeFile(join(dir, 'other', 'a.txt'), 'other')
     const res = await callFileRoute('copy', { root: dir, sources: ['src/a.txt', 'other/a.txt'], destRel: 'dest' })
@@ -657,7 +636,7 @@ describe('file operations: copy and move', () => {
   })
 
   it('rejects missing sources and a non-directory destination', async () => {
-    await fixture()
+    await opsFixture()
     expect(await callFileRoute('copy', { root: dir, sources: ['nope.txt'], destRel: 'dest' }))
       .toMatchObject({ ok: false, error: 'missing-source' })
     expect(await callFileRoute('copy', { root: dir, sources: ['src/a.txt'], destRel: 'src/a.txt' }))
@@ -665,7 +644,7 @@ describe('file operations: copy and move', () => {
   })
 
   it('moves a file into a directory, removing the source', async () => {
-    await fixture()
+    await opsFixture()
     const res = await callFileRoute('move', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
     expect(res).toMatchObject({ ok: true, moved: [{ from: 'src/a.txt', to: 'dest/a.txt' }] })
     await expect(readFile(join(dir, 'dest', 'a.txt'), 'utf-8')).resolves.toBe('a')
@@ -673,7 +652,7 @@ describe('file operations: copy and move', () => {
   })
 
   it('moves a directory with contents and refuses a move into itself', async () => {
-    await fixture()
+    await opsFixture()
     const rejected = await callFileRoute('move', { root: dir, sources: ['src'], destRel: 'src/nested' })
     expect(rejected).toMatchObject({ ok: false, error: 'into-self' })
     const res = await callFileRoute('move', { root: dir, sources: ['src'], destRel: 'dest' })
@@ -683,10 +662,49 @@ describe('file operations: copy and move', () => {
   })
 
   it('refuses to move onto an existing target', async () => {
-    await fixture()
+    await opsFixture()
     await writeFile(join(dir, 'dest', 'a.txt'), 'existing')
     const res = await callFileRoute('move', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
     expect(res).toMatchObject({ ok: false, error: 'target-exists' })
+    await expect(readFile(join(dir, 'src', 'a.txt'), 'utf-8')).resolves.toBe('a')
+  })
+})
+
+describe('file operations: delete', () => {
+  it('deletes a file and returns its relative path', async () => {
+    await opsFixture()
+    const res = await callFileRoute('delete', { root: dir, sources: ['src/a.txt'] })
+    expect(res).toMatchObject({ ok: true, deleted: ['src/a.txt'] })
+    await expect(stat(join(dir, 'src', 'a.txt'))).rejects.toThrow()
+    await expect(readFile(join(dir, 'src', 'nested', 'b.txt'), 'utf-8')).resolves.toBe('b')
+  })
+
+  it('deletes a directory recursively', async () => {
+    await opsFixture()
+    const res = await callFileRoute('delete', { root: dir, sources: ['src'] })
+    expect(res.ok).toBe(true)
+    await expect(stat(join(dir, 'src'))).rejects.toThrow()
+  })
+
+  it('deletes multiple selected items at once', async () => {
+    await opsFixture()
+    const res = await callFileRoute('delete', { root: dir, sources: ['src/a.txt', 'src/nested/b.txt'] })
+    expect(res).toMatchObject({ ok: true, deleted: ['src/a.txt', 'src/nested/b.txt'] })
+    await expect(stat(join(dir, 'src', 'a.txt'))).rejects.toThrow()
+    await expect(stat(join(dir, 'src', 'nested', 'b.txt'))).rejects.toThrow()
+  })
+
+  it('rejects deleting the workspace root and unsafe relative paths', async () => {
+    await opsFixture()
+    expect(await callFileRoute('delete', { root: dir, sources: [''] })).toMatchObject({ ok: false, error: 'missing-source' })
+    expect(await callFileRoute('delete', { root: dir, sources: ['../outside.txt'] })).toMatchObject({ ok: false, error: 'bad-rel' })
+    await expect(stat(join(dir, 'src'))).resolves.toBeTruthy()
+  })
+
+  it('rejects a missing source without deleting anything else', async () => {
+    await opsFixture()
+    const res = await callFileRoute('delete', { root: dir, sources: ['src/a.txt', 'nope.txt'] })
+    expect(res).toMatchObject({ ok: false, error: 'missing-source' })
     await expect(readFile(join(dir, 'src', 'a.txt'), 'utf-8')).resolves.toBe('a')
   })
 })

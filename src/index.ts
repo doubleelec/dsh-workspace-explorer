@@ -1,7 +1,7 @@
 /**
  * dsh-file-pop — Host 半区(原生包)
  *
- * 通过 webServer 注册 /dsh-we/api/* 路由(list/peek/tree/config/branch/media/rename/copy/move),供浏览器客户端调用。
+ * 通过 webServer 注册 /dsh-we/api/* 路由(list/peek/tree/config/branch/media/rename/copy/move/delete),供浏览器客户端调用。
  * - list : 列一个目录层级(懒加载)
  * - peek : 按行分页读取文本文件(offset/limit),whole 整读(预览 ≤512KB);
  *   「插入内容」复用 whole 分支,客户端另限 32KB 防刷屏
@@ -14,7 +14,7 @@
  * 不含 ''/./.. 段,任何文件读写都被约束在工作区根目录内,杜绝任意路径读取。
  */
 import { createReadStream } from 'node:fs'
-import { cp, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { cp, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { Context } from 'cordis'
 
@@ -306,6 +306,35 @@ async function applyBatch(root: string, value: unknown, destRel: string, mode: '
   }
   const pairs = plan.map(({ from, to }) => ({ from, to }))
   return mode === 'copy' ? { ok: true, copied: pairs } : { ok: true, moved: pairs }
+}
+
+/** @internal 批量删除:先全量预检(根/路径/存在性/重复),再逐个删除。 */
+async function removeBatch(root: string, value: unknown): Promise<{ ok: boolean; error?: string; deleted?: string[] }> {
+  if (!Array.isArray(value) || value.length === 0) return { ok: false, error: 'missing-source' }
+  const seen = new Set<string>()
+  const plan: Array<{ rel: string; abs: string }> = []
+  for (const item of value) {
+    if (typeof item !== 'string' || item === '') return { ok: false, error: 'missing-source' }
+    if (seen.has(item)) continue
+    seen.add(item)
+    const resolved = resolveRel(root, item)
+    if ('error' in resolved) return { ok: false, error: resolved.error }
+    try {
+      await stat(resolved.abs)
+    } catch (err) {
+      if (isMissing(err)) return { ok: false, error: 'missing-source' }
+      throw err
+    }
+    plan.push({ rel: item, abs: resolved.abs })
+  }
+  for (const item of plan) {
+    try {
+      await rm(item.abs, { recursive: true, force: false })
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+  return { ok: true, deleted: plan.map((item) => item.rel) }
 }
 
 /** @internal 列一个目录层级(目录优先、按名排序、噪声目录过滤、400 上限)。 */
@@ -677,6 +706,18 @@ export default {
           const body = await readJsonBody(req)
           try {
             return writeJson(res, await applyBatch(String(body.root ?? ''), body.sources, String(body.destRel ?? ''), 'move'))
+          } catch (err) {
+            return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+      {
+        kind: 'exact',
+        path: '/dsh-we/api/delete',
+        handler: async (req, res) => {
+          const body = await readJsonBody(req)
+          try {
+            return writeJson(res, await removeBatch(String(body.root ?? ''), body.sources))
           } catch (err) {
             return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
           }

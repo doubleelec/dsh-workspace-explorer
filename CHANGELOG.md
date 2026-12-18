@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- **右键文件操作** — 文件树新增右键菜单：复制/剪切/粘贴/改名（改名为行内编辑）；粘贴落到右键所在目录（空白处落当前根目录），支持多选与跨目录移动。宿主新增 `rename`/`copy`/`move` 路由，统一根约束、同名拒绝、拒绝目录自嵌套，操作前全量预检。/ Right-click file operations: copy/cut/paste/rename from the tree context menu with inline rename editing; paste into the right-clicked folder (or current root on empty space), with multi-select and cross-folder moves. New host `rename`/`copy`/`move` routes share root confinement, refuse existing names and self-nesting, and preflight every source before any write.
+- **右键文件操作** — 文件树新增右键菜单：复制/剪切/粘贴/改名（行内编辑）/删除（确认后执行，支持多选与目录递归）；粘贴落到右键所在目录（空白处落当前根目录），支持多选与跨目录移动。宿主新增 `rename`/`copy`/`move`/`delete` 路由，统一根约束、同名拒绝、拒绝目录自嵌套，操作前全量预检。/ Right-click file operations: copy/cut/paste/rename (inline editing)/delete (confirmed, multi-select and recursive) from the tree context menu; paste into the right-clicked folder (or current root on empty space), with multi-select and cross-folder moves. New host `rename`/`copy`/`move`/`delete` routes share root confinement, refuse existing names and self-nesting, and preflight every source before any write.
 
 ## [0.15.5] - 2026-12-17
 

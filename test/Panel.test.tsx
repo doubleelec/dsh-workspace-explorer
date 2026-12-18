@@ -64,6 +64,7 @@ function mockFetch(routes: {
   rename?: (payload: Record<string, unknown>) => unknown
   copy?: (payload: Record<string, unknown>) => unknown
   move?: (payload: Record<string, unknown>) => unknown
+  delete?: (payload: Record<string, unknown>) => unknown
 }) {
   fetchMock = vi.fn(async (input: unknown, init?: { body?: string }) => {
     const url = String(input)
@@ -76,6 +77,7 @@ function mockFetch(routes: {
     if (url.endsWith('/rename') && routes.rename) return json(routes.rename(body))
     if (url.endsWith('/copy') && routes.copy) return json(routes.copy(body))
     if (url.endsWith('/move') && routes.move) return json(routes.move(body))
+    if (url.endsWith('/delete') && routes.delete) return json(routes.delete(body))
     if (url.endsWith('/branch')) return json({ ok: true, branch: null })
     if (url.endsWith('/config')) return json({ ok: true })
     return json({ ok: true })
@@ -410,6 +412,89 @@ describe('Panel preview actions', () => {
     await waitFor(() => expect(screen.getByText(/Title/)).toBeInTheDocument())
   })
 
+  it('header refresh reloads both the file tree and the open preview', async () => {
+    let body = 'BODY-OLD'
+    setSession('A', '/ws')
+    mockFetch({
+      list: () => listOk([{ name: 'note.txt', type: 'file', path: '/ws/note.txt', rel: 'note.txt', size: body.length }]),
+      peek: () => peekOk(body, { size: body.length }),
+    })
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('note.txt')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('note.txt'))
+    await waitFor(() => expect(screen.getByText('BODY-OLD')).toBeInTheDocument())
+
+    const callsTo = (endpoint: string): number =>
+      fetchMock.mock.calls.filter((c) => String(c[0]).endsWith(`/${endpoint}`)).length
+    const listsBefore = callsTo('list')
+    const peeksBefore = callsTo('peek')
+    body = 'BODY-NEW'
+
+    fireEvent.click(screen.getByRole('button', { name: /刷新|Refresh/ }))
+    await waitFor(() => expect(screen.getByText('BODY-NEW')).toBeInTheDocument())
+    expect(callsTo('list')).toBeGreaterThan(listsBefore)
+    expect(callsTo('peek')).toBeGreaterThan(peeksBefore)
+  })
+
+  it('header refresh ignores a stale preview response', async () => {
+    let body = 'OLD'
+    setSession('A', '/ws')
+    const pendingPeeks: Array<() => void> = []
+    mockFetch({
+      list: () => listOk([{ name: 'note.txt', type: 'file', path: '/ws/note.txt', rel: 'note.txt', size: body.length }]),
+      peek: () => {
+        const captured = body
+        return new Promise<unknown>((resolve) => {
+          pendingPeeks.push(() => resolve(peekOk(captured, { size: captured.length })))
+        })
+      },
+    })
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('note.txt')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('note.txt'))
+    expect(pendingPeeks).toHaveLength(1)
+
+    body = 'FRESH'
+    fireEvent.click(screen.getByRole('button', { name: /刷新|Refresh/ }))
+    await waitFor(() => expect(pendingPeeks).toHaveLength(2))
+    await act(async () => { pendingPeeks[1]() })
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/peek'))).toHaveLength(2)
+
+    await act(async () => { pendingPeeks[0]() })
+    expect(screen.getByText('FRESH')).toBeInTheDocument()
+    expect(screen.queryByText('OLD')).not.toBeInTheDocument()
+  })
+
+  it('header refresh does not overwrite unsaved preview edits', async () => {
+    let body = 'DISK-OLD'
+    setSession('A', '/ws')
+    mockFetch({
+      list: () => listOk([{ name: 'note.txt', type: 'file', path: '/ws/note.txt', rel: 'note.txt', size: body.length }]),
+      peek: () => peekOk(body, { size: body.length }),
+    })
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('note.txt')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('note.txt'))
+    await waitFor(() => expect(screen.getByText('DISK-OLD')).toBeInTheDocument())
+
+    const editBtn = screen.getAllByRole('button').find((b) => /编辑|Edit/.test(b.textContent || ''))
+    expect(editBtn).toBeTruthy()
+    fireEvent.click(editBtn as HTMLElement)
+    const editor = document.querySelector('textarea') as HTMLTextAreaElement
+    expect(editor).toBeTruthy()
+    fireEvent.change(editor, { target: { value: 'UNSAVED-EDIT' } })
+
+    const peekCalls = fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/peek')).length
+    const listCalls = fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/list')).length
+    body = 'DISK-NEW'
+    fireEvent.click(screen.getByRole('button', { name: /刷新|Refresh/ }))
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+
+    expect(document.querySelector('textarea')).toHaveValue('UNSAVED-EDIT')
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/peek')).length).toBe(peekCalls)
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/list')).length).toBeGreaterThan(listCalls)
+  })
+
   it('edit mode: type, dirty, discard', async () => {
     setSession('A', '/ws')
     mockFetch({
@@ -479,7 +564,7 @@ describe('Panel file operations (context menu)', () => {
     return within(screen.getByRole('menu')).getByRole('menuitem', { name })
   }
 
-  it('right-click selects the row and opens copy/cut/paste/rename', async () => {
+  it('right-click selects the row and opens copy/cut/paste/rename/delete', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -491,6 +576,7 @@ describe('Panel file operations (context menu)', () => {
     expect(item(/剪切|Cut/)).toBeInTheDocument()
     expect(item(/粘贴|Paste/)).toBeInTheDocument()
     expect(item(/改名|Rename/)).toBeInTheDocument()
+    expect(item(/删除|Delete/)).toBeInTheDocument()
     expect(screen.getByText(/已选 1 项|1 selected/)).toBeInTheDocument()
   })
 
@@ -626,5 +712,33 @@ describe('Panel file operations (context menu)', () => {
     fireEvent.click(item(/粘贴|Paste/))
     await waitFor(() => expect(screen.getByText(/已存在|exists/i)).toBeInTheDocument())
     expect(store.getClipboard()).not.toBeNull() // 失败不清剪贴板
+  })
+
+  it('delete asks for confirmation and sends the host delete request', async () => {
+    setSession('A', '/ws')
+    opsTreeMock({ delete: () => ({ ok: true, deleted: ['foo.txt'] }) })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    fireEvent.click(item(/删除|Delete/))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(callBody('delete')).toMatchObject({ root: '/ws', sources: ['foo.txt'] }))
+    confirm.mockRestore()
+  })
+
+  it('delete does nothing when confirmation is declined', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    fireEvent.click(item(/删除|Delete/))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(callBody('delete')).toBeUndefined()
+    confirm.mockRestore()
   })
 })
