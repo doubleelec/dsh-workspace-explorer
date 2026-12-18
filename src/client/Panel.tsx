@@ -117,6 +117,8 @@ export function Panel(props: {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const panelRootRef = useRef<HTMLDivElement | null>(null)
   const renameCommitGuardRef = useRef(false)
+  const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
+  const suppressClickRef = useRef(false)
   const clipboard = store.useClipboard()
   const dirsRef = useRef(dirs)
   dirsRef.current = dirs
@@ -149,6 +151,10 @@ export function Panel(props: {
     }
   }, [menu])
   useEffect(() => { setMenu(null); setRenaming(null) }, [root, tab])
+  useEffect(() => () => {
+    const pending = longPressRef.current
+    if (pending !== null) clearTimeout(pending.timer)
+  }, [])
 
   // 会话切换/根跟随:统一走状态机。切会话时 reducer 清 previewRef 并重置跟随,
   // 随后根 effect 按目标会话快照做恢复决策(见下方 root effect)。跟随关闭时
@@ -427,6 +433,45 @@ export function Panel(props: {
     })
   }
 
+  // 手机浏览器没有右键:触摸长按打开同一个操作菜单。
+  // 一旦触发就吃掉随后的 click,避免同时打开预览;移动超过阈值/提前松手则取消。
+  const cancelLongPress = (): void => {
+    const pending = longPressRef.current
+    if (pending === null) return
+    clearTimeout(pending.timer)
+    longPressRef.current = null
+  }
+  const onRowTouchStart = (ev: React.TouchEvent, entry: WsEntry): void => {
+    if (ev.touches.length !== 1) return
+    cancelLongPress()
+    const x = ev.touches[0].clientX
+    const y = ev.touches[0].clientY
+    const timer = setTimeout(() => {
+      longPressRef.current = null
+      suppressClickRef.current = true
+      setTimeout(() => { suppressClickRef.current = false }, 400)
+      const rect = panelRootRef.current?.getBoundingClientRect()
+      if (!selected.has(entry.rel)) {
+        setSelected(new Set([entry.rel]))
+        setSelAnchor(entry.rel)
+      }
+      setOpError(null)
+      setMenu({
+        x: rect ? Math.max(4, Math.min(x - rect.left, Math.max(4, rect.width - 156))) : x,
+        y: rect ? Math.max(4, Math.min(y - rect.top, Math.max(4, rect.height - 176))) : y,
+        target: entry,
+      })
+    }, 500)
+    longPressRef.current = { timer, x, y }
+  }
+  const onRowTouchMove = (ev: React.TouchEvent): void => {
+    const pending = longPressRef.current
+    if (pending === null || ev.touches.length !== 1) return
+    const touch = ev.touches[0]
+    if (Math.abs(touch.clientX - pending.x) > 10 || Math.abs(touch.clientY - pending.y) > 10) cancelLongPress()
+  }
+  const onRowTouchEnd = (): void => { cancelLongPress() }
+
   const copySelection = (mode: 'copy' | 'cut'): void => {
     if (root === null || menu === null) return
     const rels = menu.target !== null && !selected.has(menu.target.rel) ? [menu.target.rel] : [...selected]
@@ -689,6 +734,7 @@ export function Panel(props: {
 
   // 拖拽:文件 → 引用标记;目录 → 目录树文本(落点处异步生成)
   const onDragStart = (ev: React.DragEvent, entry: WsEntry): void => {
+    if (suppressClickRef.current) { ev.preventDefault(); return }
     ev.dataTransfer.setData('text/plain', entry.type === 'directory' ? entry.name : refAt(entry))
     ev.dataTransfer.setData('application/x-dsh-ws-file', JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
     ev.dataTransfer.effectAllowed = 'copy'
@@ -773,6 +819,7 @@ export function Panel(props: {
   }
   // 行点击:Shift 扩展选择区间,⌘/Ctrl 切换选择;普通点击:目录展开 / 文件打开预览(分享走左侧 @ 按钮)
   const onRowClick = (ev: React.MouseEvent, entry: WsEntry): void => {
+    if (suppressClickRef.current) { suppressClickRef.current = false; ev.preventDefault(); ev.stopPropagation(); return }
     const isDir = entry.type === 'directory'
     if (ev.shiftKey || ev.metaKey || ev.ctrlKey) {
       ev.preventDefault()
@@ -828,6 +875,10 @@ export function Panel(props: {
         onDragStart={(ev) => onDragStart(ev, entry)}
         onClick={(ev) => onRowClick(ev, entry)}
         onContextMenu={(ev) => openMenuAt(ev, entry)}
+        onTouchStart={(ev) => onRowTouchStart(ev, entry)}
+        onTouchMove={onRowTouchMove}
+        onTouchEnd={onRowTouchEnd}
+        onTouchCancel={onRowTouchEnd}
         onKeyDown={(ev) => {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
           else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }

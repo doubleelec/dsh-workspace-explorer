@@ -741,4 +741,50 @@ describe('Panel file operations (context menu)', () => {
     expect(callBody('delete')).toBeUndefined()
     confirm.mockRestore()
   })
+
+  it('long-press on a row opens the context menu instead of the preview', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    vi.useFakeTimers()
+    try {
+      const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
+      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+      const dragStart = fireEvent.dragStart(row)
+      expect(dragStart).toBe(false)
+      fireEvent.touchEnd(row, { touches: [] })
+      fireEvent.click(screen.getByText('foo.txt'))
+      expect(callBody('peek')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels a long-press when the finger moves or lifts early', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    vi.useFakeTimers()
+    try {
+      const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
+      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
+      fireEvent.touchMove(row, { touches: [{ clientX: 80, clientY: 40 }] })
+      act(() => { vi.advanceTimersByTime(600) })
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
+      act(() => { vi.advanceTimersByTime(300) })
+      fireEvent.touchEnd(row, { touches: [] })
+      act(() => { vi.advanceTimersByTime(300) })
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

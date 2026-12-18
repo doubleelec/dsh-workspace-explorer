@@ -7,7 +7,7 @@ export const NS = 'dsh-file-pop'
 export const DICTS: Record<string, Record<string, string>> = {
   zh: {
     'panel.title': '工作区文件', 'ws.current': '当前目录', 'search.ph': '搜索文件(仅已加载目录)…',
-    hint: '右键:复制/剪切/粘贴/改名/删除 | 点击文件:预览 | ↙ 或拖拽:插入对话 | Shift/Ctrl + 点击:多选', 'empty.title': '还没有可浏览的工作区。选择一个项目文件夹,即可在这里查看目录文件。',
+    hint: '右键/长按:复制/剪切/粘贴/改名/删除 | 点击文件:预览 | ↙ 或拖拽:插入对话 | Shift/Ctrl + 点击:多选', 'empty.title': '还没有可浏览的工作区。选择一个项目文件夹,即可在这里查看目录文件。',
     'empty.add': '+ 选择文件夹作为工作区', 'loading.ws': '正在加载工作区…', hit: '匹配 {n} 项',
     'hit.none': '没有匹配「{q}」的文件(搜索范围:已加载目录)', truncated: '已截断,仅显示前 {n} 项',
     loading: '加载中…', 'load.fail': '加载失败: ', read: '读取中…', 'read.fail': '读取失败: ',
@@ -73,7 +73,7 @@ export const DICTS: Record<string, Record<string, string>> = {
   },
   en: {
     'panel.title': 'Workspace Files', 'ws.current': 'Current dir', 'search.ph': 'Search files (loaded dirs only)…',
-    hint: 'Right-click: copy/cut/paste/rename/delete | Click file: preview | ↙ or drag: insert | Shift/Ctrl + click: multi-select', 'empty.title': 'No browsable workspace yet. Pick a project folder to view its files.',
+    hint: 'Right-click/long-press: copy/cut/paste/rename/delete | Click file: preview | ↙ or drag: insert | Shift/Ctrl + click: multi-select', 'empty.title': 'No browsable workspace yet. Pick a project folder to view its files.',
     'empty.add': '+ Choose a folder as workspace', 'loading.ws': 'Loading workspaces…', hit: '{n} match(es)',
     'hit.none': 'No files match "{q}" (search covers loaded dirs)', truncated: 'Truncated: showing the first {n}',
     loading: 'Loading…', 'load.fail': 'Load failed: ', read: 'Reading…', 'read.fail': 'Read failed: ',
