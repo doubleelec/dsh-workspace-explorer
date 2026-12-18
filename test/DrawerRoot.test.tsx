@@ -116,4 +116,37 @@ describe('DrawerRoot open state', () => {
     expect(popupLayout.saveManualWidth).toHaveBeenCalledWith(null)
     expect(popupLayout.saveManualHeight).toHaveBeenCalledWith(null)
   })
+
+  it('drop on the composer inserts a reference; drop inside the popup does not', () => {
+    act(() => store.setOpen(true))
+    const insert = vi.fn()
+    store.setBridge({ insert } as never)
+    renderDrawer()
+
+    const payload = JSON.stringify({ root: '/ws', rel: 'src', type: 'directory' })
+    const dataTransfer = { types: ['application/x-dsh-ws-file'], getData: () => payload, dropEffect: '' }
+
+    const composer = document.createElement('div')
+    composer.setAttribute('data-composer-card', '')
+    const textarea = document.createElement('textarea')
+    composer.appendChild(textarea)
+    document.body.appendChild(composer)
+    const dispatchDrop = (node: HTMLElement) => {
+      act(() => {
+        const ev = new Event('drop', { bubbles: true, cancelable: true })
+        Object.defineProperty(ev, 'dataTransfer', { value: dataTransfer })
+        node.dispatchEvent(ev)
+      })
+    }
+    dispatchDrop(textarea)
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(String(insert.mock.calls[0][0])).toContain('@')
+
+    insert.mockClear()
+    const popup = document.querySelector('[data-dshwe-popup]') as HTMLElement
+    dispatchDrop(popup)
+    expect(insert).not.toHaveBeenCalled()
+    store.setBridge(null)
+    composer.remove()
+  })
 })

@@ -808,6 +808,25 @@ describe('Panel file operations (context menu)', () => {
     }
   })
 
+  it('small movement inside tolerance still opens the menu at 1200ms', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    vi.useFakeTimers()
+    try {
+      const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
+      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
+      act(() => { vi.advanceTimersByTime(450) })
+      fireEvent.touchMove(row, { touches: [{ clientX: 34, clientY: 44 }] })
+      act(() => { vi.advanceTimersByTime(800) })
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   const dropEvent = (payload: unknown) => ({
     dataTransfer: {
       types: ['application/x-dsh-ws-file'],
