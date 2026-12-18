@@ -29,6 +29,12 @@ export interface FileCacheState {
     files: FlatFile[];
     promise: Promise<FlatFile[]> | null;
 }
+/** 面板内文件剪贴板:记录来源根与相对路径,粘贴时才命中 host 的 copy/move 路由。 */
+export interface FileClipboard {
+    root: string;
+    rels: string[];
+    mode: 'copy' | 'cut';
+}
 export interface WsBridge {
     insert(text: string): void;
 }
@@ -42,6 +48,7 @@ export interface ExplorerStore {
     activeCwd: string | null;
     activeSessionId: string | null;
     fileCache: FileCacheState;
+    clipboard: FileClipboard | null;
 }
 export declare function getStore(): ExplorerStore;
 export declare function setStore(patch: Partial<ExplorerStore>): void;
@@ -73,6 +80,9 @@ export declare function getFileCache(): {
 };
 export declare function setFileCache(patch: Partial<FileCacheState>): void;
 export declare function resetExplorerStore(): void;
+export declare function getClipboard(): FileClipboard | null;
+export declare function setClipboard(clipboard: FileClipboard): void;
+export declare function clearClipboard(): void;
 export declare function subscribeCfg(fn: (c: WsCfg) => void): () => void;
 export declare function subscribeOpen(fn: (v: boolean) => void): () => void;
 export declare function subscribeSessionCwds(fn: () => void): () => void;
@@ -92,4 +102,5 @@ export declare function useActiveSessionId(): string | null;
 export declare function useActiveWorkspaceRoot(): string | null;
 export declare function useSessionsCwdRoot(): string | null;
 export declare function useFileCache(): FileCacheState;
+export declare function useClipboard(): FileClipboard | null;
 export declare function useEffectiveRoot(): string | null;

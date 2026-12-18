@@ -1,7 +1,7 @@
 /**
  * dsh-file-pop — Host 半区(原生包)
  *
- * 通过 webServer 注册 /dsh-we/api/* 路由(list/peek/tree/config/branch/media),供浏览器客户端调用。
+ * 通过 webServer 注册 /dsh-we/api/* 路由(list/peek/tree/config/branch/media/rename/copy/move),供浏览器客户端调用。
  * - list : 列一个目录层级(懒加载)
  * - peek : 按行分页读取文本文件(offset/limit),whole 整读(预览 ≤512KB);
  *   「插入内容」复用 whole 分支,客户端另限 32KB 防刷屏
@@ -14,8 +14,8 @@
  * 不含 ''/./.. 段,任何文件读写都被约束在工作区根目录内,杜绝任意路径读取。
  */
 import { createReadStream } from 'node:fs'
-import { open, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { cp, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { Context } from 'cordis'
 
 /** 请求面(结构子集:URL/method/headers + 异步 body 迭代)。 */
@@ -205,6 +205,107 @@ export function resolveRel(root: string, rel: string): { abs: string } | { error
     if (segs.some((s) => s === '' || s === '.' || s === '..')) return { error: 'bad-rel' }
   }
   return { abs: rel === '' ? root : root.replace(/\/+$/, '') + '/' + rel }
+}
+
+/** @internal 单个条目名校验:只接受同层文件名,拒绝分隔符/点段/NUL/控制字符。 */
+function validateEntryName(value: unknown): { name: string } | { error: string } {
+  if (typeof value !== 'string' || value === '' || value === '.' || value === '..') return { error: 'bad-name' }
+  if (value.includes('/') || value.includes('\\') || value.includes('\0')) return { error: 'bad-name' }
+  if (/[\u0000-\u001f]/.test(value)) return { error: 'bad-name' }
+  return { name: value }
+}
+
+/** @internal rel 的父目录部分(根级条目回 '')。 */
+function parentRel(rel: string): string {
+  const i = rel.lastIndexOf('/')
+  return i < 0 ? '' : rel.slice(0, i)
+}
+
+/** @internal 父目录 rel + 条目名 → 子条目 rel。 */
+function childRel(parent: string, name: string): string {
+  return parent === '' ? name : parent + '/' + name
+}
+
+/** @internal 目标已在自己内部时拒绝复制/移动目录,防止无限递归或自覆盖。 */
+function isWithin(abs: string, parentAbs: string): boolean {
+  const r = relative(parentAbs, abs)
+  return r === '' || (r !== '..' && !r.startsWith('..' + sep) && !isAbsolute(r))
+}
+
+/** @internal 只把 ENOENT 当作“不存在”;EACCES/ENOTDIR/EIO 等真实错误向上抛给路由层如实返回(§8 fail-fast)。 */
+function isMissing(err: unknown): boolean {
+  return err !== null && typeof err === 'object' && (err as { code?: unknown }).code === 'ENOENT'
+}
+
+/** @internal 操作前统一校验:源必须存在且不是根;目标目录必须存在。失败时返回错误,不触碰文件系统。 */
+async function resolveOperation(
+  root: string, rel: string, destRel: string,
+): Promise<{ error: string } | { srcAbs: string; destAbs: string; name: string }> {
+  if (rel === '') return { error: 'missing-source' }
+  const src = resolveRel(root, rel)
+  if ('error' in src) return { error: src.error }
+  const dest = resolveRel(root, destRel)
+  if ('error' in dest) return { error: dest.error }
+  const destInfo = await stat(dest.abs)
+  if (!destInfo.isDirectory()) return { error: 'not-directory' }
+  await stat(src.abs)
+  return { srcAbs: src.abs, destAbs: dest.abs, name: rel.slice(rel.lastIndexOf('/') + 1) }
+}
+
+interface BatchResult {
+  ok: boolean
+  error?: string
+  copied?: Array<{ from: string; to: string }>
+  moved?: Array<{ from: string; to: string }>
+}
+
+/** @internal 批量复制/移动:先全量预检(冲突/自嵌套/重名)再动手,避免预检失败留下半成品。 */
+async function applyBatch(root: string, value: unknown, destRel: string, mode: 'copy' | 'move'): Promise<BatchResult> {
+  if (!Array.isArray(value) || value.length === 0) return { ok: false, error: 'missing-source' }
+  const dest = resolveRel(root, destRel)
+  if ('error' in dest) return { ok: false, error: dest.error }
+  const destInfo = await stat(dest.abs)
+  if (!destInfo.isDirectory()) return { ok: false, error: 'not-directory' }
+  const seen = new Set<string>()
+  const plan: Array<{ from: string; to: string; srcAbs: string; targetAbs: string }> = []
+  for (const item of value) {
+    if (typeof item !== 'string' || item === '') return { ok: false, error: 'missing-source' }
+    let resolved: Awaited<ReturnType<typeof resolveOperation>>
+    try {
+      resolved = await resolveOperation(root, item, destRel)
+    } catch (err) {
+      if (isMissing(err)) return { ok: false, error: 'missing-source' }
+      throw err
+    }
+    if ('error' in resolved) return { ok: false, error: resolved.error }
+    // 不允许把目录放进自己内部(递归复制会无限增长;移动会把源连根端掉)。
+    if (isWithin(resolved.destAbs, resolved.srcAbs)) return { ok: false, error: 'into-self' }
+    const to = childRel(destRel, resolved.name)
+    if (seen.has(to)) return { ok: false, error: 'duplicate-target' }
+    seen.add(to)
+    const targetAbs = join(resolved.destAbs, resolved.name)
+    // move 到原位置是空操作;copy 到原位置就是重名冲突。
+    if (mode === 'move' && targetAbs === resolved.srcAbs) continue
+    let exists = true
+    try {
+      await stat(targetAbs)
+    } catch (err) {
+      if (isMissing(err)) exists = false
+      else throw err
+    }
+    if (exists) return { ok: false, error: 'target-exists' }
+    plan.push({ from: item, to, srcAbs: resolved.srcAbs, targetAbs })
+  }
+  for (const item of plan) {
+    try {
+      if (mode === 'copy') await cp(item.srcAbs, item.targetAbs, { recursive: true, force: false, errorOnExist: true })
+      else await rename(item.srcAbs, item.targetAbs)
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+  const pairs = plan.map(({ from, to }) => ({ from, to }))
+  return mode === 'copy' ? { ok: true, copied: pairs } : { ok: true, moved: pairs }
 }
 
 /** @internal 列一个目录层级(目录优先、按名排序、噪声目录过滤、400 上限)。 */
@@ -515,6 +616,67 @@ export default {
           try {
             const info = await readGitBranch(root)
             return writeJson(res, { ok: true, branch: info.branch, detachedSha: info.detachedSha ?? null })
+          } catch (err) {
+            return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+      {
+        kind: 'exact',
+        path: '/dsh-we/api/rename',
+        handler: async (req, res) => {
+          const body = await readJsonBody(req)
+          const root = String(body.root ?? '')
+          const rel = String(body.rel ?? '')
+          const name = validateEntryName(body.newName)
+          if ('error' in name) return writeJson(res, { ok: false, error: name.error })
+          const src = resolveRel(root, rel)
+          if ('error' in src) return writeJson(res, { ok: false, error: src.error })
+          if (rel === '') return writeJson(res, { ok: false, error: 'missing-source' })
+          const newRel = childRel(parentRel(rel), name.name)
+          const target = resolveRel(root, newRel)
+          if ('error' in target) return writeJson(res, { ok: false, error: target.error })
+          try {
+            try {
+              await stat(src.abs)
+            } catch (err) {
+              if (!isMissing(err)) throw err
+              return writeJson(res, { ok: false, error: 'missing-source' })
+            }
+            if (newRel !== rel) {
+              try {
+                await stat(target.abs)
+                return writeJson(res, { ok: false, error: 'target-exists' })
+              } catch (err) {
+                if (!isMissing(err)) throw err
+              }
+            }
+            await rename(src.abs, target.abs)
+            return writeJson(res, { ok: true, rel: newRel, name: name.name })
+          } catch (err) {
+            return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+      {
+        kind: 'exact',
+        path: '/dsh-we/api/copy',
+        handler: async (req, res) => {
+          const body = await readJsonBody(req)
+          try {
+            return writeJson(res, await applyBatch(String(body.root ?? ''), body.sources, String(body.destRel ?? ''), 'copy'))
+          } catch (err) {
+            return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+      {
+        kind: 'exact',
+        path: '/dsh-we/api/move',
+        handler: async (req, res) => {
+          const body = await readJsonBody(req)
+          try {
+            return writeJson(res, await applyBatch(String(body.root ?? ''), body.sources, String(body.destRel ?? ''), 'move'))
           } catch (err) {
             return writeJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) })
           }

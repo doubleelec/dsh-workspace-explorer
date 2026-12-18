@@ -15,7 +15,7 @@
 
 ## 3. Quality attribute scenarios
 
-- **Filesystem safety:** given a request containing a workspace root and relative path, the host rejects missing roots and unsafe path segments before file operations; the `resolveRel` tests in `test/host.test.ts` exercise this boundary.
+- **Filesystem safety:** given a request containing a workspace root and relative path, the host rejects missing roots and unsafe path segments before file operations; file copy/move/rename additionally validate entry names, refuse existing targets and reject moving a directory into its own subtree. The `resolveRel` and file-operation tests in `test/host.test.ts` exercise this boundary.
 - **Bounded resource use:** large files are paged/scanned in chunks, whole-file previews are capped, and recursive tree results have depth/entry budgets.
 - **Client resilience:** stored popup dimensions are clamped and previews can restore state without forcing content into the composer.
 - **Distribution reproducibility:** one build emits the Node ESM host, browser bundle, and declaration files referenced by package/plugin metadata.
@@ -41,7 +41,7 @@ flowchart LR
 
 The machine-readable inventory and dependency declarations are in [`architecture.toml`](../architecture.toml) and module manifests. The source boundary comprises:
 
-- `src/index.ts`: host HTTP route registration, path validation, bounded listing/peek/tree operations, and writes.
+- `src/index.ts`: host HTTP route registration, path validation, bounded listing/peek/tree operations, writes, and rename/copy/move file operations.
 - `src/client/`: UI composition plus isolated formatting, Markdown/HTML handling, Mermaid loading, popup geometry, and preview-state helpers.
 - `lib/`: generated host/client bundles and declarations; not hand-maintained source and intentionally outside the stable governance inventory because `tsdown` cleans this directory.
 - `scripts/setup.ps1`: maintainer installer; tracked as operational packaging content, but not represented in the Python governance inventory because its direct-child scanner only recognizes directories and `.py` files.

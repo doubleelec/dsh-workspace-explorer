@@ -13,7 +13,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
-import { render, screen, waitFor, fireEvent, cleanup, act } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, cleanup, act, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 
 import { Panel } from '../src/client/Panel'
@@ -61,6 +61,9 @@ function mockFetch(routes: {
   list?: (payload: Record<string, unknown>) => unknown
   peek?: (payload: Record<string, unknown>) => unknown
   tree?: (payload: Record<string, unknown>) => unknown
+  rename?: (payload: Record<string, unknown>) => unknown
+  copy?: (payload: Record<string, unknown>) => unknown
+  move?: (payload: Record<string, unknown>) => unknown
 }) {
   fetchMock = vi.fn(async (input: unknown, init?: { body?: string }) => {
     const url = String(input)
@@ -70,6 +73,9 @@ function mockFetch(routes: {
     if (url.endsWith('/list') && routes.list) return json(routes.list(body))
     if (url.endsWith('/peek') && routes.peek) return json(routes.peek(body))
     if (url.endsWith('/tree') && routes.tree) return json(routes.tree(body))
+    if (url.endsWith('/rename') && routes.rename) return json(routes.rename(body))
+    if (url.endsWith('/copy') && routes.copy) return json(routes.copy(body))
+    if (url.endsWith('/move') && routes.move) return json(routes.move(body))
     if (url.endsWith('/branch')) return json({ ok: true, branch: null })
     if (url.endsWith('/config')) return json({ ok: true })
     return json({ ok: true })
@@ -438,5 +444,187 @@ describe('Panel preview actions', () => {
     fireEvent.click(incs[0])
     const pre = document.querySelector('pre') as HTMLElement
     expect(pre.style.fontSize).not.toBe('1em')
+  })
+})
+
+describe('Panel file operations (context menu)', () => {
+  const srcDir = { name: 'src', type: 'directory' as const, path: '/ws/src', rel: 'src', size: null }
+  const fooTxt = { name: 'foo.txt', type: 'file' as const, path: '/ws/foo.txt', rel: 'foo.txt', size: 5 }
+  const barTxt = { name: 'bar.txt', type: 'file' as const, path: '/ws/bar.txt', rel: 'bar.txt', size: 5 }
+  const modTs = { name: 'mod.ts', type: 'file' as const, path: '/ws/src/mod.ts', rel: 'src/mod.ts', size: 4 }
+
+  function opsTreeMock(overrides: Parameters<typeof mockFetch>[0] = {}) {
+    mockFetch({
+      list: (p) => {
+        if (p.rel === '') return listOk([srcDir, fooTxt, barTxt])
+        if (p.rel === 'src') return listOk([modTs])
+        return listOk([])
+      },
+      peek: () => peekOk('body'),
+      tree: () => ({ ok: true, entries: [srcDir, fooTxt, barTxt, modTs], truncated: false }),
+      rename: () => ({ ok: true }),
+      copy: () => ({ ok: true }),
+      move: () => ({ ok: true }),
+      ...overrides,
+    })
+  }
+
+  function callBody(endpoint: string): Record<string, unknown> | undefined {
+    const call = [...fetchMock.mock.calls].reverse().find((c) => String(c[0]).endsWith(`/${endpoint}`))
+    const body = call?.[1]?.body
+    return typeof body === 'string' ? JSON.parse(body) as Record<string, unknown> : undefined
+  }
+
+  function item(name: RegExp) {
+    return within(screen.getByRole('menu')).getByRole('menuitem', { name })
+  }
+
+  it('right-click selects the row and opens copy/cut/paste/rename', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(item(/复制|Copy/)).toBeInTheDocument()
+    expect(item(/剪切|Cut/)).toBeInTheDocument()
+    expect(item(/粘贴|Paste/)).toBeInTheDocument()
+    expect(item(/改名|Rename/)).toBeInTheDocument()
+    expect(screen.getByText(/已选 1 项|1 selected/)).toBeInTheDocument()
+  })
+
+  it('copy then paste into a folder sends the host copy request', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    fireEvent.click(item(/复制|Copy/))
+    expect(store.getClipboard()).toEqual({ root: '/ws', rels: ['foo.txt'], mode: 'copy' })
+
+    fireEvent.contextMenu(screen.getByText('src'))
+    fireEvent.click(item(/粘贴|Paste/))
+    await waitFor(() => expect(callBody('copy')).toMatchObject({ root: '/ws', sources: ['foo.txt'], destRel: 'src' }))
+    await waitFor(() => expect(screen.queryByText(/已选 1 项|1 selected/)).not.toBeInTheDocument())
+  })
+
+  it('reloads the destination folder after a successful paste', async () => {
+    setSession('A', '/ws')
+    const destEntries = [modTs]
+    opsTreeMock({
+      list: (p) => {
+        if (p.rel === '') return listOk([srcDir, fooTxt, barTxt])
+        if (p.rel === 'src') return listOk(destEntries)
+        return listOk([])
+      },
+      copy: () => {
+        destEntries.push({ name: 'foo-copy.txt', type: 'file', path: '/ws/src/foo-copy.txt', rel: 'src/foo-copy.txt', size: 5 })
+        return { ok: true }
+      },
+    })
+    store.setClipboard({ root: '/ws', rels: ['foo.txt'], mode: 'copy' })
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('src'))
+    await waitFor(() => expect(screen.getByText('mod.ts')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('src'))
+    fireEvent.click(item(/粘贴|Paste/))
+    await waitFor(() => expect(screen.getByText('foo-copy.txt')).toBeInTheDocument())
+  })
+
+  it('cut then paste issues a move and clears the clipboard', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('bar.txt')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('bar.txt'))
+    fireEvent.click(item(/剪切|Cut/))
+    expect(store.getClipboard()?.mode).toBe('cut')
+
+    fireEvent.contextMenu(screen.getByText('src'))
+    fireEvent.click(item(/粘贴|Paste/))
+    await waitFor(() => expect(callBody('move')).toMatchObject({ root: '/ws', sources: ['bar.txt'], destRel: 'src' }))
+    expect(store.getClipboard()).toBeNull()
+  })
+
+  it('paste on empty tree space targets the workspace root', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    store.setClipboard({ root: '/ws', rels: ['foo.txt'], mode: 'copy' })
+    renderPanel()
+    await waitFor(() => expect(screen.getByTestId('file-tree')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByTestId('file-tree'))
+    fireEvent.click(item(/粘贴|Paste/))
+    await waitFor(() => expect(callBody('copy')).toMatchObject({ root: '/ws', sources: ['foo.txt'], destRel: '' }))
+  })
+
+  it('disables paste from a different workspace root', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    store.setClipboard({ root: '/other', rels: ['x.txt'], mode: 'copy' })
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('src'))
+    expect(item(/粘贴|Paste/)).toBeDisabled()
+  })
+
+  it('inline rename commits on Enter and sends the rename request', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    fireEvent.click(item(/改名|Rename/))
+    const input = screen.getByDisplayValue('foo.txt') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'new.txt' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(callBody('rename')).toMatchObject({ root: '/ws', rel: 'foo.txt', newName: 'new.txt' }))
+    await waitFor(() => expect(screen.queryByDisplayValue('new.txt')).not.toBeInTheDocument())
+  })
+
+  it('F2 on a row starts inline rename', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
+    fireEvent.keyDown(row, { key: 'F2' })
+    expect(screen.getByDisplayValue('foo.txt')).toBeInTheDocument()
+  })
+
+  it('shows a visible error when the host refuses a rename', async () => {
+    setSession('A', '/ws')
+    opsTreeMock({ rename: () => ({ ok: false, error: 'target-exists' }) })
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    fireEvent.click(item(/改名|Rename/))
+    const input = screen.getByDisplayValue('foo.txt') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'bar.txt' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(screen.getByText(/已存在|exists/i)).toBeInTheDocument())
+    expect(screen.getByText('foo.txt')).toBeInTheDocument()
+  })
+
+  it('shows a visible error when paste hits an existing name', async () => {
+    setSession('A', '/ws')
+    opsTreeMock({ copy: () => ({ ok: false, error: 'target-exists' }) })
+    store.setClipboard({ root: '/ws', rels: ['foo.txt'], mode: 'copy' })
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByText('src'))
+    fireEvent.click(item(/粘贴|Paste/))
+    await waitFor(() => expect(screen.getByText(/已存在|exists/i)).toBeInTheDocument())
+    expect(store.getClipboard()).not.toBeNull() // 失败不清剪贴板
   })
 })

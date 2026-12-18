@@ -37,6 +37,13 @@ export interface FileCacheState {
   promise: Promise<FlatFile[]> | null
 }
 
+/** 面板内文件剪贴板:记录来源根与相对路径,粘贴时才命中 host 的 copy/move 路由。 */
+export interface FileClipboard {
+  root: string
+  rels: string[]
+  mode: 'copy' | 'cut'
+}
+
 export interface WsBridge {
   insert(text: string): void
 }
@@ -51,6 +58,7 @@ export interface ExplorerStore {
   activeCwd: string | null
   activeSessionId: string | null
   fileCache: FileCacheState
+  clipboard: FileClipboard | null
 }
 
 // ---------- Default state ----------
@@ -68,6 +76,7 @@ function createDefaultStore(): ExplorerStore {
     activeCwd: null,
     activeSessionId: null,
     fileCache: { root: null, files: [], promise: null },
+    clipboard: null,
   }
 }
 
@@ -195,6 +204,17 @@ export function resetExplorerStore(): void {
   notify()
 }
 
+export function getClipboard(): FileClipboard | null { return store.clipboard }
+export function setClipboard(clipboard: FileClipboard): void {
+  store = { ...store, clipboard }
+  notify()
+}
+export function clearClipboard(): void {
+  if (store.clipboard === null) return
+  store = { ...store, clipboard: null }
+  notify()
+}
+
 // ---------- Hooks (React) ----------
 
 // ---------- Listener shims (backward compat during migration) ----------
@@ -231,6 +251,7 @@ export function useActiveSessionId(): string | null { return useStore((s) => s.a
 export function useActiveWorkspaceRoot(): string | null { return useStore((s) => s.activeWorkspaceRoot) }
 export function useSessionsCwdRoot(): string | null { return useStore((s) => s.sessionsCwdRoot) }
 export function useFileCache(): FileCacheState { return useStore((s) => s.fileCache) }
+export function useClipboard(): FileClipboard | null { return useStore((s) => s.clipboard) }
 export function useEffectiveRoot(): string | null {
   return useStore((s) => s.activeWorkspaceRoot ?? s.sessionsCwdRoot)
 }

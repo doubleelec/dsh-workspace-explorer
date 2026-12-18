@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import plugin, { buildTreeNodes, cfg, lineIndexCache, listDir, parseRange, readGitBranch, readLinesPage, resolveRel, sniffBinary } from '../src/index'
@@ -27,6 +27,22 @@ function fakeWebCtx(routes: any[]) {
     },
     effect(fn: any) { return fn() },
   }
+}
+
+async function callFileRoute(path: string, body: Record<string, unknown>): Promise<Record<string, any>> {
+  const routes: any[] = []
+  ;(plugin as any).apply(fakeWebCtx(routes))
+  const route = routes.find((r) => r.path === `/dsh-we/api/${path}`)
+  expect(route, `missing route /dsh-we/api/${path}`).toBeTruthy()
+  const raw = JSON.stringify(body)
+  const req: any = {
+    url: `/dsh-we/api/${path}`, method: 'POST', headers: {},
+    async *[Symbol.asyncIterator]() { yield raw },
+  }
+  let out = ''
+  const res: any = { statusCode: 200, writeHead(s: number) { this.statusCode = s }, end(b: any) { out = String(b) } }
+  await route.handler(req, res)
+  return JSON.parse(out)
 }
 
 beforeEach(async () => {
@@ -549,5 +565,128 @@ describe('路由注册生命周期(重载不残留 → 不撞 duplicate exact ro
     expect(typeof cleanup).toBe('function')
     cleanup!()
     expect(routes.length).toBe(0)
+  })
+})
+
+describe('file operations: rename', () => {
+  it('renames a file in place and returns its new relative path', async () => {
+    await writeFile(join(dir, 'a.txt'), 'hello')
+    const res = await callFileRoute('rename', { root: dir, rel: 'a.txt', newName: 'b.txt' })
+    expect(res).toMatchObject({ ok: true, rel: 'b.txt', name: 'b.txt' })
+    await expect(readFile(join(dir, 'b.txt'), 'utf-8')).resolves.toBe('hello')
+    await expect(stat(join(dir, 'a.txt'))).rejects.toThrow()
+  })
+
+  it('renames a directory with its contents', async () => {
+    await mkdir(join(dir, 'sub'))
+    await writeFile(join(dir, 'sub', 'nested.txt'), 'n')
+    const res = await callFileRoute('rename', { root: dir, rel: 'sub', newName: 'sub2' })
+    expect(res.ok).toBe(true)
+    await expect(readFile(join(dir, 'sub2', 'nested.txt'), 'utf-8')).resolves.toBe('n')
+  })
+
+  it('refuses to overwrite an existing name', async () => {
+    await writeFile(join(dir, 'a.txt'), 'a')
+    await writeFile(join(dir, 'b.txt'), 'b')
+    const res = await callFileRoute('rename', { root: dir, rel: 'a.txt', newName: 'b.txt' })
+    expect(res).toMatchObject({ ok: false, error: 'target-exists' })
+    await expect(readFile(join(dir, 'a.txt'), 'utf-8')).resolves.toBe('a')
+    await expect(readFile(join(dir, 'b.txt'), 'utf-8')).resolves.toBe('b')
+  })
+
+  it('rejects empty, dot, separator and NUL names', async () => {
+    await writeFile(join(dir, 'a.txt'), 'a')
+    for (const newName of ['', '.', '..', 'a/b', 'a\\b', 'x\0y']) {
+      const res = await callFileRoute('rename', { root: dir, rel: 'a.txt', newName })
+      expect(res, String(newName)).toMatchObject({ ok: false, error: 'bad-name' })
+    }
+    await expect(readFile(join(dir, 'a.txt'), 'utf-8')).resolves.toBe('a')
+  })
+
+  it('rejects an escaping source rel', async () => {
+    const res = await callFileRoute('rename', { root: dir, rel: '../outside.txt', newName: 'b.txt' })
+    expect(res).toMatchObject({ ok: false, error: 'bad-rel' })
+  })
+})
+
+describe('file operations: copy and move', () => {
+  async function fixture() {
+    await mkdir(join(dir, 'src'))
+    await mkdir(join(dir, 'src', 'nested'))
+    await mkdir(join(dir, 'dest'))
+    await writeFile(join(dir, 'src', 'a.txt'), 'a')
+    await writeFile(join(dir, 'src', 'nested', 'b.txt'), 'b')
+  }
+
+  it('copies a file into a directory without removing the source', async () => {
+    await fixture()
+    const res = await callFileRoute('copy', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
+    expect(res).toMatchObject({ ok: true, copied: [{ from: 'src/a.txt', to: 'dest/a.txt' }] })
+    await expect(readFile(join(dir, 'dest', 'a.txt'), 'utf-8')).resolves.toBe('a')
+    await expect(readFile(join(dir, 'src', 'a.txt'), 'utf-8')).resolves.toBe('a')
+  })
+
+  it('copies a directory recursively', async () => {
+    await fixture()
+    const res = await callFileRoute('copy', { root: dir, sources: ['src'], destRel: 'dest' })
+    expect(res.ok).toBe(true)
+    await expect(readFile(join(dir, 'dest', 'src', 'nested', 'b.txt'), 'utf-8')).resolves.toBe('b')
+  })
+
+  it('refuses to overwrite an existing target', async () => {
+    await fixture()
+    await writeFile(join(dir, 'dest', 'a.txt'), 'existing')
+    const res = await callFileRoute('copy', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
+    expect(res).toMatchObject({ ok: false, error: 'target-exists' })
+    await expect(readFile(join(dir, 'dest', 'a.txt'), 'utf-8')).resolves.toBe('existing')
+  })
+
+  it('rejects copying a directory into itself', async () => {
+    await fixture()
+    const res = await callFileRoute('copy', { root: dir, sources: ['src'], destRel: 'src/nested' })
+    expect(res).toMatchObject({ ok: false, error: 'into-self' })
+  })
+
+  it('preflights duplicate target names before copying anything', async () => {
+    await fixture()
+    await mkdir(join(dir, 'other'))
+    await writeFile(join(dir, 'other', 'a.txt'), 'other')
+    const res = await callFileRoute('copy', { root: dir, sources: ['src/a.txt', 'other/a.txt'], destRel: 'dest' })
+    expect(res).toMatchObject({ ok: false, error: 'duplicate-target' })
+    await expect(stat(join(dir, 'dest', 'a.txt'))).rejects.toThrow()
+  })
+
+  it('rejects missing sources and a non-directory destination', async () => {
+    await fixture()
+    expect(await callFileRoute('copy', { root: dir, sources: ['nope.txt'], destRel: 'dest' }))
+      .toMatchObject({ ok: false, error: 'missing-source' })
+    expect(await callFileRoute('copy', { root: dir, sources: ['src/a.txt'], destRel: 'src/a.txt' }))
+      .toMatchObject({ ok: false, error: 'not-directory' })
+  })
+
+  it('moves a file into a directory, removing the source', async () => {
+    await fixture()
+    const res = await callFileRoute('move', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
+    expect(res).toMatchObject({ ok: true, moved: [{ from: 'src/a.txt', to: 'dest/a.txt' }] })
+    await expect(readFile(join(dir, 'dest', 'a.txt'), 'utf-8')).resolves.toBe('a')
+    await expect(stat(join(dir, 'src', 'a.txt'))).rejects.toThrow()
+  })
+
+  it('moves a directory with contents and refuses a move into itself', async () => {
+    await fixture()
+    const rejected = await callFileRoute('move', { root: dir, sources: ['src'], destRel: 'src/nested' })
+    expect(rejected).toMatchObject({ ok: false, error: 'into-self' })
+    const res = await callFileRoute('move', { root: dir, sources: ['src'], destRel: 'dest' })
+    expect(res.ok).toBe(true)
+    await expect(readFile(join(dir, 'dest', 'src', 'nested', 'b.txt'), 'utf-8')).resolves.toBe('b')
+    await expect(stat(join(dir, 'src'))).rejects.toThrow()
+  })
+
+  it('refuses to move onto an existing target', async () => {
+    await fixture()
+    await writeFile(join(dir, 'dest', 'a.txt'), 'existing')
+    const res = await callFileRoute('move', { root: dir, sources: ['src/a.txt'], destRel: 'dest' })
+    expect(res).toMatchObject({ ok: false, error: 'target-exists' })
+    await expect(readFile(join(dir, 'src', 'a.txt'), 'utf-8')).resolves.toBe('a')
   })
 })

@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- **右键文件操作** — 文件树新增右键菜单：复制/剪切/粘贴/改名，`F2` 行内改名；粘贴落到右键所在目录（空白处落当前根目录），支持多选与跨目录移动。宿主新增 `rename`/`copy`/`move` 路由，统一根约束、同名拒绝、拒绝目录自嵌套，操作前全量预检。/ Right-click file operations: copy/cut/paste/rename from the tree context menu, inline rename via `F2`, paste into the right-clicked folder (or current root on empty space), with multi-select and cross-folder moves. New host `rename`/`copy`/`move` routes share root confinement, refuse existing names and self-nesting, and preflight every source before any write.
+
 ## [0.15.5] - 2026-12-17
 
 - **跨会话预览 carry-over 修复** — 根因有二:① `bucketKey` 在会话 id 为空时退回到根目录键,导致不同会话共用同一个桶,预览状态(页签/文件/浏览位置)被 carry-over;改为未知会话 id 直接返回 null,所有 get/save 函数在 sessionId 为空时返回默认值/空操作,不落桶。② 会话切换时 `persistSessionState` 持久化的是上一会话的预览(0.15.4 的 `prevPreview` 在 effect 启动时捕获,此时状态尚未更新);改为 `persistPreviewRef` 仅在同会话渲染时更新,会话切换那次渲染保留旧预览供 cleanup 持久化。③ 根目录 effect 的 pending/restore 分支 guard 从 `tabRef.current` 改为 `getSavedTab(sessionId, root)`,避免异步 ref 导致 pending 被错误消费。/ Cross-session preview carry-over fix: bucketKey returns null for unknown session ids (no shared root bucket); persistPreviewRef tracks the current session's preview for correct persistence on session switch; pending/restore guards use the target session's saved tab instead of the async tabRef.

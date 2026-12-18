@@ -10,6 +10,7 @@ import {
   getSessionsCwdRoot, setSessionsCwdRoot,
   getSessionCwd, setSessionCwd,
   getFileCache, setFileCache,
+  getClipboard, setClipboard, clearClipboard,
 } from '../src/client/store'
 
 beforeEach(() => {
@@ -144,6 +145,35 @@ describe('fileCache', () => {
     expect(getFileCache().root).toBe('D:/x')
     expect(getFileCache().files).toHaveLength(1)
     expect(getFileCache().promise).toBeNull()
+  })
+})
+
+describe('file clipboard', () => {
+  it('starts empty', () => {
+    expect(getClipboard()).toBeNull()
+  })
+
+  it('stores the workspace root, relative paths and mode', () => {
+    setClipboard({ root: 'D:/ws', rels: ['a.txt', 'src/b.ts'], mode: 'cut' })
+    expect(getClipboard()).toEqual({ root: 'D:/ws', rels: ['a.txt', 'src/b.ts'], mode: 'cut' })
+    clearClipboard()
+    expect(getClipboard()).toBeNull()
+  })
+
+  it('notifies subscribers once per change', () => {
+    const fn = vi.fn()
+    const unsub = subscribe(fn)
+    setClipboard({ root: 'D:/ws', rels: ['a.txt'], mode: 'copy' })
+    expect(fn).toHaveBeenCalledTimes(1)
+    clearClipboard()
+    expect(fn).toHaveBeenCalledTimes(2)
+    unsub()
+  })
+
+  it('resetExplorerStore clears the clipboard', () => {
+    setClipboard({ root: 'D:/ws', rels: ['a.txt'], mode: 'copy' })
+    resetExplorerStore()
+    expect(getClipboard()).toBeNull()
   })
 })
 
