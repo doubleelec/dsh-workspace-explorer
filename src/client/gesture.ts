@@ -3,9 +3,9 @@
 // without rendering the panel.
 
 export const ARM_MS = 400
-// Static-hold menu delay. Generous on purpose: the whole armed window
-// (400ms..2000ms) is the opportunity to start a drag.
-export const MENU_MS = 2000
+// Static-hold menu delay. The armed window (400ms..1200ms) is the
+// opportunity to start a touch drag.
+export const MENU_MS = 1200
 // Approximately one third of a file row's height (~29px in panel.module.css).
 export const MOVE_TOLERANCE = 10
 

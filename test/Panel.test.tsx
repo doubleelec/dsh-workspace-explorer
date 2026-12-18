@@ -742,7 +742,7 @@ describe('Panel file operations (context menu)', () => {
     confirm.mockRestore()
   })
 
-  it('a hold arms drag at 400ms and opens the context menu only at 2000ms', async () => {
+  it('a hold arms drag at 400ms and opens the context menu only at 1200ms', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -757,10 +757,10 @@ describe('Panel file operations (context menu)', () => {
       // 浏览器合成的 contextmenu(长按约 500ms 自己发)不得抢跑弹菜单
       fireEvent.contextMenu(row)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-      // armed 窗口足够长:1.55s 处不弹菜单,用户仍可起拖
-      act(() => { vi.advanceTimersByTime(1100) })
+      // 武装后仍可起拖:800ms 处不弹菜单
+      act(() => { vi.advanceTimersByTime(350) })
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-      act(() => { vi.advanceTimersByTime(500) })
+      act(() => { vi.advanceTimersByTime(450) })
       expect(screen.getByRole('menu')).toBeInTheDocument()
       const dragStart = fireEvent.dragStart(row)
       expect(dragStart).toBe(false)
@@ -806,14 +806,40 @@ describe('Panel file operations (context menu)', () => {
       fireEvent.touchMove(row, { touches: [{ clientX: 30, clientY: 90 }] })
       act(() => { vi.advanceTimersByTime(1000) })
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      // 原生 dragstart 在触摸拖拽进行中被拦截(走手势接管路径,不写拖放数据)
       const started = fireEvent.dragStart(row, { dataTransfer: { setData: () => {}, effectAllowed: '', types: [] } })
-      expect(started).toBe(true)
+      expect(started).toBe(false)
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('small movement inside tolerance still opens the menu at 2000ms', async () => {
+  it('touch drag released over a folder moves the file via the host move request', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
+
+    const folder = screen.getByText('src').closest('[role="button"]') as HTMLElement
+    const prevPoint = (document as unknown as { elementFromPoint?: unknown }).elementFromPoint
+    ;(document as unknown as { elementFromPoint: (x: number, y: number) => HTMLElement }).elementFromPoint = () => folder
+    vi.useFakeTimers()
+    try {
+      const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
+      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
+      act(() => { vi.advanceTimersByTime(450) })
+      fireEvent.touchMove(row, { touches: [{ clientX: 30, clientY: 90 }] })
+      expect(folder.className).toContain('drop-target')
+      fireEvent.touchEnd(row, { touches: [], changedTouches: [{ clientX: 30, clientY: 90 }] })
+      await act(async () => {})
+      expect(callBody('move')).toMatchObject({ root: '/ws', sources: ['foo.txt'], destRel: 'src' })
+    } finally {
+      vi.useRealTimers()
+      ;(document as unknown as { elementFromPoint?: unknown }).elementFromPoint = prevPoint
+    }
+  })
+
+  it('small movement inside tolerance still opens the menu at 1200ms', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -825,7 +851,7 @@ describe('Panel file operations (context menu)', () => {
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
       act(() => { vi.advanceTimersByTime(450) })
       fireEvent.touchMove(row, { touches: [{ clientX: 34, clientY: 44 }] })
-      act(() => { vi.advanceTimersByTime(1600) })
+      act(() => { vi.advanceTimersByTime(800) })
       expect(screen.getByRole('menu')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()

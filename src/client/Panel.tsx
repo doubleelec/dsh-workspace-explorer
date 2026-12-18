@@ -125,6 +125,9 @@ export function Panel(props: {
     y: number
     dx: number
     dy: number
+    dropRel: string | null
+    dropType: string | null
+    dropComposer: boolean
     entry: WsEntry
     phase: GesturePhase
     timer: ReturnType<typeof setTimeout>
@@ -457,7 +460,7 @@ export function Panel(props: {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(15)
   }
 
-  // 手机浏览器没有右键:触摸走状态机(400ms 武装、2000ms 静止弹菜单、明显移动进入拖动)。
+  // 手机浏览器没有右键:触摸走状态机(400ms 武装、1200ms 静止弹菜单、明显移动进入拖动)。
   // 只有 armed/dragging 状态的行才 draggable,防止长按菜单同时发射引用。
   // 一旦进入过 armed/dragging/menu,这次按压结束后的 click 一律吞掉(预览只属于轻点)。
   const clearGesture = (): void => {
@@ -497,7 +500,7 @@ export function Panel(props: {
     setTouchBlocked(entry.rel)
     const x = ev.touches[0].clientX
     const y = ev.touches[0].clientY
-    const pending = { start: Date.now(), x, y, dx: 0, dy: 0, entry, phase: 'idle' as GesturePhase, timer: 0 as unknown as ReturnType<typeof setTimeout> }
+    const pending = { start: Date.now(), x, y, dx: 0, dy: 0, dropRel: null as string | null, dropType: null as string | null, dropComposer: false, entry, phase: 'idle' as GesturePhase, timer: 0 as unknown as ReturnType<typeof setTimeout> }
     const tick = (): void => {
       const cur = gestureRef.current
       if (cur === null) return
@@ -514,6 +517,11 @@ export function Panel(props: {
     const touch = ev.touches[0]
     pending.dx = touch.clientX - pending.x
     pending.dy = touch.clientY - pending.y
+    if (pending.phase === 'armed' || pending.phase === 'dragging') {
+      // 已武装:接管触摸,阻止浏览器滚动,按手指位置判定落点
+      ev.preventDefault()
+      updateTouchDropTarget(touch.clientX, touch.clientY, pending)
+    }
     const next = decideGesture(pending.phase, {
       elapsed: Date.now() - pending.start,
       dx: pending.dx,
@@ -522,7 +530,60 @@ export function Panel(props: {
     if (next === pending.phase) return
     applyGesturePhase(pending, next)
   }
-  const onRowTouchEnd = (): void => { clearGesture() }
+  const rowAtPoint = (clientX: number, clientY: number): HTMLElement | null => {
+    const panel = panelRootRef.current
+    if (panel === null) return null
+    const el = elementAtPoint(clientX, clientY)
+    if (!(el instanceof HTMLElement)) return null
+    const row = el.closest('[data-dshwe-row]') as HTMLElement | null
+    return row !== null && panel.contains(row) ? row : null
+  }
+  const elementAtPoint = (clientX: number, clientY: number): HTMLElement | null => {
+    if (typeof document.elementFromPoint !== 'function') return null
+    const el = document.elementFromPoint(clientX, clientY)
+    return el instanceof HTMLElement ? el : null
+  }
+  const updateTouchDropTarget = (clientX: number, clientY: number, pending: NonNullable<typeof gestureRef.current>): void => {
+    const row = rowAtPoint(clientX, clientY)
+    const rel = row?.dataset.dshweRel ?? null
+    const type = row?.dataset.dshweType ?? null
+    const action = rel !== null && type !== null ? decideDrop({ root, rel: pending.entry.rel, type: pending.entry.type }, rel, type, root) : { kind: 'ignore' as const }
+    setDropTarget(action.kind === 'move' ? rel : null)
+    pending.dropRel = action.kind === 'move' ? rel : null
+    pending.dropType = action.kind === 'move' ? type : null
+    pending.dropComposer = false
+    if (action.kind !== 'move') {
+      const el = elementAtPoint(clientX, clientY)
+      pending.dropComposer = el instanceof HTMLElement && !!el.closest('[data-composer-card] textarea')
+    }
+  }
+  const onRowTouchEnd = (ev: React.TouchEvent, cancelled = false): void => {
+    const pending = gestureRef.current
+    clearGesture()
+    setDropTarget(null)
+    if (pending === null || cancelled) return
+    if (pending.phase !== 'armed' && pending.phase !== 'dragging') return
+    const touch = ev.changedTouches?.[0]
+    if (touch) updateTouchDropTarget(touch.clientX, touch.clientY, pending)
+    void finishTouchDrop(pending)
+  }
+  const finishTouchDrop = async (pending: NonNullable<typeof gestureRef.current>): Promise<void> => {
+    if (pending.dropRel === null) {
+      if (pending.dropComposer) insertMarker(pending.entry)
+      return
+    }
+    const action = decideDrop({ root, rel: pending.entry.rel, type: pending.entry.type }, pending.dropRel, pending.dropType ?? 'file', root)
+    if (action.kind !== 'move') return
+    try {
+      const res = await api<OpResult>('move', { root: action.root, sources: [action.source], destRel: action.destRel })
+      if (!res.ok) { setOpError(opErrorText(res.error)); return }
+      setSelected(new Set())
+      setSelAnchor(null)
+      refreshAfterOp(res.moved ?? [])
+    } catch (err) {
+      setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
+    }
+  }
 
   const copySelection = (mode: 'copy' | 'cut'): void => {
     if (root === null || menu === null) return
@@ -786,8 +847,9 @@ export function Panel(props: {
 
   // 拖拽:文件 → 引用标记;目录 → 目录树文本(落点处异步生成)
   const onDragStart = (ev: React.DragEvent, entry: WsEntry): void => {
-    // 触摸菜单已终局这次按压的行不许再发射拖放数据;armed/dragging 与鼠标拖拽正常放行。
-    if (gestureMenuRelRef.current === entry.rel) { ev.preventDefault(); return }
+    // 触摸菜单已终局这次按压的行不许再发射拖放数据;触摸拖拽进行中由手势代码接管,也不走原生路径。
+    const active = gestureRef.current
+    if (gestureMenuRelRef.current === entry.rel || (active !== null && (active.phase === 'armed' || active.phase === 'dragging'))) { ev.preventDefault(); return }
     ev.dataTransfer.setData('text/plain', entry.type === 'directory' ? entry.name : refAt(entry))
     ev.dataTransfer.setData(MARKER, JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
     ev.dataTransfer.effectAllowed = 'copy'
@@ -954,8 +1016,9 @@ export function Panel(props: {
     const isPreviewActive = preview?.entry.rel === entry.rel
     return (
       <div key={entry.rel} role="button" tabIndex={0}
+        data-dshwe-row="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
         className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (gestureArmed === entry.rel ? ` ${C('dshwe-row-armed')}` : '') + (dropTarget === entry.rel ? ` ${C('dshwe-row-drop-target')}` : '')}
-        style={{ paddingLeft: 10 + depth * 16 }}
+        style={gestureArmed === entry.rel ? { paddingLeft: 10 + depth * 16, touchAction: 'none' } : { paddingLeft: 10 + depth * 16 }}
         title={isDir ? undefined : tr('row.tip')}
         draggable={touchBlocked !== entry.rel}
         onDragStart={(ev) => onDragStart(ev, entry)}
@@ -967,7 +1030,7 @@ export function Panel(props: {
         onTouchStart={(ev) => onRowTouchStart(ev, entry)}
         onTouchMove={onRowTouchMove}
         onTouchEnd={onRowTouchEnd}
-        onTouchCancel={onRowTouchEnd}
+        onTouchCancel={(ev) => onRowTouchEnd(ev, true)}
         onKeyDown={(ev) => {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
           else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
