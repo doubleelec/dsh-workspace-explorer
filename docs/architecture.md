@@ -82,6 +82,7 @@ The package is installed into a DSH profile. `lib/index.js` executes in the Node
 - **Path confinement and bounded reads:** filesystem addressing is root plus relative path; listing, preview, and tree operations impose limits.
 - **Generated `lib/` artifacts:** the source and build configuration are authoritative; declarations and bundles are build output.
 - **Compatibility entry retained:** the former composition mount remains under `compat/` rather than competing with the active native plugin entrypoint.
+- **Touch gesture contract for file rows (ADR-equivalent, user-confirmed 2026-12-19):** the authoritative design is [gesture-drag-menu-design.md](gesture-drag-menu-design.md). A press on a file or directory row has two time-gated outcomes: after 400ms a non-moving press enters an armed drag state with short vibration and visual lift; after 1200ms an armed but unmoved press opens the existing file-operation menu and cannot emit a drag. Movement tolerance is isotropic, about one third of a row height. Desktop mouse drag and touch drag share drop semantics: a directory target moves the source via the existing host `move` route and refreshes the tree; the composer target inserts an `@` reference; invalid targets and self/subtree drops are ignored; files are not valid move targets. Multi-select drag is deliberately out of scope; copy/cut/paste remains the multi-select path. This decision supersedes the interim long-press-only implementation in `9311f79`, whose touch press could emit a reference into the composer.
 
 ## 6. Constraints and risks
 
@@ -90,6 +91,7 @@ The package is installed into a DSH profile. `lib/index.js` executes in the Node
 - The Python governance adapter does not inventory `.ps1` files, while the Architecture Kit engine does. `scripts/` is therefore excluded from the governed module tree by design and `scripts/setup.ps1` remains intact as operational packaging content; treat this as a documented adapter limitation, not a reason to rename or break the installer.
 - Rendering and filesystem behavior have different trust boundaries; browser preview must not gain arbitrary host access, and host routes must continue validating root-relative paths.
 - The compatibility entry is explicitly not the active interactive implementation; documentation must avoid confusing it with the native plugin.
+- Browser touch-input support is platform-dependent: `navigator.vibrate` is best-effort and must fail silently; HTML5 drag on touch browsers competes with long-press, so the gesture state machine must own the transition before drag data is written. Visual target highlighting and self/subtree suppression are client-side safety/UX constraints even though the host `move` route also rejects unsafe moves.
 
 ## 7. Test architecture
 

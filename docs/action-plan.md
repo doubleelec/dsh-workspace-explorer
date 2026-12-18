@@ -18,6 +18,7 @@
 | 2 | Maintain browser explorer, preview, and interaction behavior | 0 | completed | client 45/45 + full 81 Vitest, typecheck, build with bundle purity intact, governance 15 passed/6 skipped, arch check ALL CLEAR |
 | 3 | Optional real DSH end-to-end and release automation improvements | 1, 2 | parked | E2E requires a live DSH runtime (profile + slot injection) beyond repo self-containment; accepted verification is build + typecheck + Vitest + governance, with DSH integration verified manually in dev profile |
 | 4 | Client state management refactor: observable store, Panel reducer, ref elimination, component decomposition, component tests, release unification | 1, 2 | in-progress | Spec: docs/efforts/client-refactor/spec.md; Tickets: 01-06 in docs/efforts/client-refactor/tickets/ |
+| 5 | Unified file-row press/drag gesture: 400ms arm with vibration and visual lift, isotropic one-third-row movement tolerance, 1200ms static context menu, directory drop move, composer drop reference, invalid/self drops ignored, target highlight | 2 | pending | Design: docs/gesture-drag-menu-design.md; client Vitest covers tap, arm, menu, drag, drop, and invalid targets; typecheck, build, 3080 phone verification |
 
 ## Progress and gates
 
@@ -49,3 +50,4 @@
 - Host path-safety changes must be validated with `test/host.test.ts` and reviewed as a filesystem trust-boundary change.
 - Client runtime integration work in Wave 2 must preserve bundle purity and be validated with typecheck/build.
 - Wave 3 remains parked: E2E needs a live DSH runtime and Playwright orchestration outside this repo's self-contained gates; release automation (`publish.yml`: test + typecheck + version check + build + OIDC publish) has no open gap.
+- Wave 5 depends on Wave 2's client architecture and must keep the host `move` route unchanged; the host already rejects unsafe/self-subtree moves. Client gesture state must be decided before any drag payload is written so a long-press can never insert a reference or move a file.
