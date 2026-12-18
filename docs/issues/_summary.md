@@ -14,3 +14,4 @@ Open: 0 — bugs 0, features 0, tasks 0
 | 008 | Duplicate exact route after reload/recompose | bug | fixed | fixed (81b4ea1) |
 | 009 | Outside-workspace preview loses its root | bug | fixed | fixed (ed55330) |
 | 010 | Hidden singleton state, ref mirrors, and untestable Panel logic | task | fixed | fixed (262cc0a, ed55330) |
+| 011 | Takeover preview request replays into the next session | bug | fixed | fixed (dc451b6) |
