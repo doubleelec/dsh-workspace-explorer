@@ -754,6 +754,8 @@ describe('Panel file operations (context menu)', () => {
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
       act(() => { vi.advanceTimersByTime(450) })
       expect(row.className).toContain('armed')
+      // 浏览器合成的 contextmenu(长按约 500ms 自己发)不得抢跑弹菜单
+      fireEvent.contextMenu(row)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
       // armed 窗口足够长:1.55s 处不弹菜单,用户仍可起拖
       act(() => { vi.advanceTimersByTime(1100) })

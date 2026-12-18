@@ -435,6 +435,9 @@ export function Panel(props: {
   const openMenuAt = (ev: React.MouseEvent, target: WsEntry | null): void => {
     ev.preventDefault()
     ev.stopPropagation()
+    // 手机浏览器会在长按时自己合成 contextmenu(约 400~600ms),与武装震动撞车。
+    // 触摸按压进行中(或紧随其后)吞掉合成事件:菜单只由状态机在静止阈值统一弹出。
+    if (gestureRef.current !== null || suppressClickRef.current) return
     openMenu(target, ev.clientX, ev.clientY)
   }
   const openMenu = (target: WsEntry | null, clientX: number, clientY: number): void => {
