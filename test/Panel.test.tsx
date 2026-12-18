@@ -169,7 +169,7 @@ describe('Panel session-switch (carry-over regression)', () => {
     renderPanel()
     await waitFor(() => expect(screen.getByText('new.ts')).toBeInTheDocument())
 
-    requestPreviewOpen('/ws', 'new.ts', 'new.ts')
+    requestPreviewOpen('/ws', 'new.ts', 'new.ts', 'A')
     await waitFor(() => expect(screen.getByRole('tab', { name: /预览/ })).toHaveAttribute('aria-selected', 'true'))
     await waitFor(() => expect(screen.getByText('new code')).toBeInTheDocument())
 
@@ -179,6 +179,47 @@ describe('Panel session-switch (carry-over regression)', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: /文件/ })).toHaveAttribute('aria-selected', 'true'))
     // no new peek fetch was triggered by the second identical request dispatch
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/peek')).length).toBeGreaterThanOrEqual(peekCallsBefore)
+  })
+
+  it('a consumed takeover request is not replayed after remounting in another session', async () => {
+    setSession('A', '/ws')
+    mockFetch({
+      list: () => listOk([{ name: 'a.md', type: 'file', path: '/ws/a.md', rel: 'a.md', size: 6 }]),
+      peek: (p) => peekOk(String(p.rel) === 'a.md' ? 'A-BODY' : 'B-BODY'),
+    })
+    const view = renderPanel()
+    await waitFor(() => expect(screen.getByText('a.md')).toBeInTheDocument())
+
+    // takeover: FileTabBody in session A hands off the file to the popup
+    requestPreviewOpen('/ws', 'a.md', 'a.md', 'A')
+    await waitFor(() => expect(screen.getByText('A-BODY')).toBeInTheDocument())
+
+    // closing the drawer unmounts Panel; module-level latest request survives
+    view.unmount()
+    setSession('B', '/ws2')
+    renderPanel()
+    await waitFor(() => expect(screen.getByRole('tab', { name: /文件/ })).toHaveAttribute('aria-selected', 'true'))
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+
+    // B must not show A's file just because it mounted later
+    expect(screen.getByRole('tab', { name: /预览/ })).toHaveAttribute('aria-selected', 'false')
+    expect(screen.queryByText('A-BODY')).not.toBeInTheDocument()
+  })
+
+  it('a takeover request belonging to another session is ignored', async () => {
+    setSession('B', '/ws2')
+    mockFetch({
+      list: () => listOk([]),
+      peek: () => peekOk('A-BODY'),
+    })
+    renderPanel()
+    await waitFor(() => expect(screen.getByRole('tab', { name: /文件/ })).toHaveAttribute('aria-selected', 'true'))
+
+    requestPreviewOpen('/ws', 'a.md', 'a.md', 'A')
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+
+    expect(screen.getByRole('tab', { name: /文件/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('A-BODY')).not.toBeInTheDocument()
   })
 
   it('external preview (outside workspace root) preserved within session, cleared on switch', async () => {

@@ -112,6 +112,20 @@ describe('pending takeover request', () => {
     })
     expect(decision.effects).toEqual([])
   })
+
+  it('pending request from another session cannot override target session restore', () => {
+    savePreviewRef('B', '/ws', 'old.md', 'old.md', 1)
+    savePreviewTab('B', '/ws', 'preview')
+    requestPreviewOpen('/ws', 'from-a.ts', 'from-a.ts', 'A')
+    const decision = decideRootRestore({
+      sessionId: 'B', root: '/ws', savedTab: getSavedTab('B', '/ws'),
+      savedPreview: getSavedPreview('B', '/ws'), pending: getLatestPreviewOpenRequest(),
+      handledOpenSeq: 0, currentPreview: null, switchedSession: true,
+    })
+    expect(decision.tab).toBe('preview')
+    expect(decision.previewRef?.rel).toBe('old.md')
+    expect(decision.effects.some((e) => e.kind === 'open-pending')).toBe(false)
+  })
 })
 
 describe('preview open/close/load-fail', () => {
@@ -153,7 +167,7 @@ describe('preview open/close/load-fail', () => {
 describe('takeover request action', () => {
   it('same-root request opens immediately and marks handled', () => {
     const st = initialPanelState('A', '/ws', '/ws', 'files')
-    const t = panelReducer(st, { type: 'TAKEOVER_REQUEST', request: { root: '/ws', rel: 'b.ts', name: 'b.ts', seq: 5 }, sessionId: 'A', root: '/ws' })
+    const t = panelReducer(st, { type: 'TAKEOVER_REQUEST', request: { sessionId: 'A', root: '/ws', rel: 'b.ts', name: 'b.ts', seq: 5 }, sessionId: 'A', root: '/ws' })
     expect(t.state.tab).toBe('preview')
     expect(t.state.handledOpenSeq).toBe(5)
     expect(t.state.followSessionRoot).toBe(false)
@@ -162,7 +176,7 @@ describe('takeover request action', () => {
 
   it('cross-root request switches root+tab without marking handled', () => {
     const st = initialPanelState('A', '/ws', '/ws', 'files')
-    const t = panelReducer(st, { type: 'TAKEOVER_REQUEST', request: { root: '/tmp', rel: 'b.ts', name: 'b.ts', seq: 7 }, sessionId: 'A', root: '/ws' })
+    const t = panelReducer(st, { type: 'TAKEOVER_REQUEST', request: { sessionId: 'A', root: '/tmp', rel: 'b.ts', name: 'b.ts', seq: 7 }, sessionId: 'A', root: '/ws' })
     expect(t.state.root).toBe('/tmp')
     expect(t.state.tab).toBe('preview')
     expect(t.state.followSessionRoot).toBe(false)
@@ -172,7 +186,14 @@ describe('takeover request action', () => {
 
   it('stale seq is ignored', () => {
     const st = { ...initialPanelState('A', '/ws', '/ws', 'files'), handledOpenSeq: 10 }
-    const t = panelReducer(st, { type: 'TAKEOVER_REQUEST', request: { root: '/ws', rel: 'b.ts', name: 'b.ts', seq: 3 }, sessionId: 'A', root: '/ws' })
+    const t = panelReducer(st, { type: 'TAKEOVER_REQUEST', request: { sessionId: 'A', root: '/ws', rel: 'b.ts', name: 'b.ts', seq: 3 }, sessionId: 'A', root: '/ws' })
+    expect(t.state).toBe(st)
+    expect(t.effects).toEqual([])
+  })
+
+  it('request belonging to another session is ignored', () => {
+    const st = initialPanelState('B', '/ws', '/ws', 'files')
+    const t = panelReducer(st, { type: 'TAKEOVER_REQUEST', request: { sessionId: 'A', root: '/ws', rel: 'a.md', name: 'a.md', seq: 5 }, sessionId: 'B', root: '/ws' })
     expect(t.state).toBe(st)
     expect(t.effects).toEqual([])
   })

@@ -108,7 +108,7 @@ export function ReviewTabBody(props: {
     if (!cwd || rel === undefined) return
     handedOffRef.current = handoffKey
     hideSidebarColumn()
-    requestPreviewOpen(cwd, rel, basename(target.path))
+    requestPreviewOpen(cwd, rel, basename(target.path), activeSessionId)
     store.setOpen(true)
     closeTabAfterHandoff(tabActions?.close)
     collapseSidebarIfExpanded()
@@ -142,7 +142,7 @@ export function ReviewTabBody(props: {
     const rel = changedFileRelLocal(cwd, file.path)
     if (cwd && rel !== undefined) {
       hideSidebarColumn()
-      requestPreviewOpen(cwd, rel, basename(file.path))
+      requestPreviewOpen(cwd, rel, basename(file.path), activeSessionId)
       store.setOpen(true)
       closeTabAfterHandoff(tabActions?.close)
       collapseSidebarIfExpanded()

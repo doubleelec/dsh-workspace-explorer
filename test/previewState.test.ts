@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { __resetPreviewStateForTest, clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
+import { __resetPreviewStateForTest, clearPreviewOpenRequest, clearSavedPreview, getLatestPreviewOpenRequest, getSavedBrowse, getSavedHtmlView, getSavedMdView, getSavedPreview, getSavedTab, previewOpenRequestForSession, requestPreviewOpen, saveBrowse, saveHtmlView, saveMdView, savePreviewRef, savePreviewTab, shouldRestorePreview, subscribePreviewOpen } from '../src/client/previewState'
 
 describe('previewState defaults', () => {
   it('starts on files tab with no saved preview', () => {
@@ -134,6 +134,29 @@ describe('preview open requests (takeover handoff)', () => {
     requestPreviewOpen('/ws', 'd.ts', 'd.ts')
     expect(seen).toEqual(['c.ts'])
     __resetPreviewStateForTest()
+    expect(getLatestPreviewOpenRequest()).toBe(null)
+  })
+
+  it('carries the owning session and only matches that session', () => {
+    __resetPreviewStateForTest()
+    requestPreviewOpen('/ws', 'a.ts', 'a.ts', 'A')
+    const req = getLatestPreviewOpenRequest()
+    expect(req?.sessionId).toBe('A')
+    expect(previewOpenRequestForSession(req, 'A')).toBe(true)
+    expect(previewOpenRequestForSession(req, 'B')).toBe(false)
+    // 未知会话（未提供 sessionId）沿用旧行为
+    requestPreviewOpen('/ws', 'u.ts', 'u.ts')
+    expect(previewOpenRequestForSession(getLatestPreviewOpenRequest(), 'B')).toBe(true)
+  })
+
+  it('clears a consumed request once and only by its own seq', () => {
+    __resetPreviewStateForTest()
+    requestPreviewOpen('/ws', 'a.ts', 'a.ts', 'A')
+    const stale = getLatestPreviewOpenRequest()!
+    requestPreviewOpen('/ws', 'b.ts', 'b.ts', 'A')
+    clearPreviewOpenRequest(stale.seq)
+    expect(getLatestPreviewOpenRequest()?.rel).toBe('b.ts')
+    clearPreviewOpenRequest(getLatestPreviewOpenRequest()!.seq)
     expect(getLatestPreviewOpenRequest()).toBe(null)
   })
 })

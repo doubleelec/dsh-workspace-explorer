@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { basename, displayPath, fmtSize, mediaTypeOf, pageForLine, parseChangesReviewAddress } from './format'
+import { basename, displayPath, fmtSize, mediaTypeOf, pageForLine, parseChangesReviewAddress, parseSessionFileAddress } from './format'
 import { isHtmlFile } from './html'
 import { api } from './hostApi'
 import { tr } from './i18n'
@@ -163,7 +163,8 @@ export function FileTabBody(props: TabPropsLike) {
     if (handedOffRef.current === handoffKey) return
     handedOffRef.current = handoffKey
     hideSidebarColumn()
-    requestPreviewOpen(t.root, t.rel, basename(t.rel))
+    // 请求归属会话:地址里的 session 最准,回退到宿主给的 tab sessionId。
+    requestPreviewOpen(t.root, t.rel, basename(t.rel), parseSessionFileAddress(contentId)?.sessionId ?? sessionId ?? null)
     store.setOpen(true)
     closeTabAfterHandoff(tabActionsRef.current?.close)
     collapseSidebarIfExpanded()
@@ -422,6 +423,5 @@ export function FileTabBody(props: TabPropsLike) {
     </div>
   )
 }
-
 
 

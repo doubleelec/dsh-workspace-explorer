@@ -144,20 +144,42 @@ export function coexistsForTest(heldBand: 'extension' | 'builtin' | 'fallback', 
 // 右栏正文(FileTabBody)选型命中后把目标发到这里;Panel 订阅后转换成
 // openPreview(entry) 打开弹窗预览页。模块级最新值留存:请求到达时 Panel
 // 若尚未挂载,挂载后 effect 读最新值补执行(同会话内不丢)。
-export interface PreviewOpenRequest { root: string; rel: string; name: string; seq: number }
+//
+// sessionId 必带(未知为 null):Panel 关抽屉/切会话会卸载重挂,而模块级
+// latestOpenRequest 不会随之清空。若请求不带会话、且消费后不作废,下一
+// 个会话新挂载的 Panel 会把它当"待补执行"重放,把上一个会话的文件预览
+// 带进新会话(0.15.6 仍复现的 carry-over)。sessionId 管归属,clear 管一次性。
+export interface PreviewOpenRequest {
+  sessionId: string | null
+  root: string
+  rel: string
+  name: string
+  seq: number
+}
 
 const openListeners = new Set<(r: PreviewOpenRequest) => void>()
 let latestOpenRequest: PreviewOpenRequest | null = null
 let openSeq = 0
 
-export function requestPreviewOpen(root: string, rel: string, name: string): void {
-  const req: PreviewOpenRequest = { root, rel, name, seq: ++openSeq }
+export function requestPreviewOpen(root: string, rel: string, name: string, sessionId: string | null = null): void {
+  const req: PreviewOpenRequest = { sessionId, root, rel, name, seq: ++openSeq }
   latestOpenRequest = req
   openListeners.forEach((fn) => { try { fn(req) } catch { /* 单个订阅者抛错不阻断其余 */ } })
 }
 
 export function getLatestPreviewOpenRequest(): PreviewOpenRequest | null {
   return latestOpenRequest
+}
+
+/** 归属判断:未知会话(null)的请求沿用旧行为对任意 Panel 开放;已知则须同会话。 */
+export function previewOpenRequestForSession(req: PreviewOpenRequest | null, sessionId: string | null): req is PreviewOpenRequest {
+  if (req === null) return false
+  return req.sessionId === null || req.sessionId === sessionId
+}
+
+/** 请求已被所属会话消费:作废,避免 Panel 卸载重挂后再次执行(seq 只用于防止误清后到的新请求)。 */
+export function clearPreviewOpenRequest(seq?: number): void {
+  if (seq === undefined || latestOpenRequest?.seq === seq) latestOpenRequest = null
 }
 
 export function subscribePreviewOpen(fn: (r: PreviewOpenRequest) => void): () => void {

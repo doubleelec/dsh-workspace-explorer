@@ -59,13 +59,18 @@ export declare function shouldRestorePreview(saved: SavedPreviewRef | null, root
  */
 export declare function coexistsForTest(heldBand: 'extension' | 'builtin' | 'fallback', heldShadowed: boolean, band: 'extension' | 'builtin' | 'fallback'): boolean;
 export interface PreviewOpenRequest {
+    sessionId: string | null;
     root: string;
     rel: string;
     name: string;
     seq: number;
 }
-export declare function requestPreviewOpen(root: string, rel: string, name: string): void;
+export declare function requestPreviewOpen(root: string, rel: string, name: string, sessionId?: string | null): void;
 export declare function getLatestPreviewOpenRequest(): PreviewOpenRequest | null;
+/** 归属判断:未知会话(null)的请求沿用旧行为对任意 Panel 开放;已知则须同会话。 */
+export declare function previewOpenRequestForSession(req: PreviewOpenRequest | null, sessionId: string | null): req is PreviewOpenRequest;
+/** 请求已被所属会话消费:作废,避免 Panel 卸载重挂后再次执行(seq 只用于防止误清后到的新请求)。 */
+export declare function clearPreviewOpenRequest(seq?: number): void;
 export declare function subscribePreviewOpen(fn: (r: PreviewOpenRequest) => void): () => void;
 /** 测试用:清空记忆(生产代码勿调)。 */
 export declare function __resetPreviewStateForTest(): void;

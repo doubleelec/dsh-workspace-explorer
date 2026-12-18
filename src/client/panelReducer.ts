@@ -15,7 +15,7 @@
  */
 
 import { sameRootPath } from './format'
-import { shouldRestorePreview, type PreviewOpenRequest, type PreviewTab, type SavedPreviewRef } from './previewState'
+import { previewOpenRequestForSession, shouldRestorePreview, type PreviewOpenRequest, type PreviewTab, type SavedPreviewRef } from './previewState'
 
 export interface PanelEntry {
   name: string
@@ -126,7 +126,7 @@ export function decideRootRestore(input: {
   const { sessionId, root, savedTab, savedPreview, pending, handledOpenSeq, currentPreview, switchedSession, followSessionRoot = true } = input
   const effects: PanelEffect[] = []
 
-  if (pending !== null && savedTab !== 'files' && sameRootPath(pending.root, root) && pending.seq > handledOpenSeq) {
+  if (pending !== null && previewOpenRequestForSession(pending, sessionId) && savedTab !== 'files' && sameRootPath(pending.root, root) && pending.seq > handledOpenSeq) {
     const entry: PanelEntry = {
       name: pending.name,
       type: 'file',
@@ -250,6 +250,8 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelTrans
     case 'TAKEOVER_REQUEST': {
       const req = action.request
       if (req.seq <= state.handledOpenSeq) return { state, effects: [] }
+      // 请求带着发起会话:别的会话(旧面板/旧标签晚到)不能消费。
+      if (!previewOpenRequestForSession(req, action.sessionId)) return { state, effects: [] }
       // 显式打开请求:停留在该根,先切 preview 页签;根不一致时只切根不标已处理,
       // 等 ROOT_CHANGED 的 pending 分支真正打开时再标。
       if (action.root === null || !sameRootPath(req.root, action.root)) {

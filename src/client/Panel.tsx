@@ -16,14 +16,16 @@ import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, vis
    type PanelState,
    type PanelTransition,
  } from './panelReducer'
- import {
-   getLatestPreviewOpenRequest,
-   getSavedBrowse,
-   getSavedHtmlView,
-   getSavedMdView,
-   getSavedPreview,
-   getSavedTab,
-   saveBrowse,
+import {
+  clearPreviewOpenRequest,
+  getLatestPreviewOpenRequest,
+  getSavedBrowse,
+  getSavedHtmlView,
+  getSavedMdView,
+  getSavedPreview,
+  getSavedTab,
+  previewOpenRequestForSession,
+  saveBrowse,
    saveHtmlView,
    saveMdView,
    savePreviewRef,
@@ -264,18 +266,22 @@ export function Panel(props: {
         return false
       }
     }
+    const pending = getLatestPreviewOpenRequest()
     const decision = decideRootRestore({
       sessionId,
       root: restoreRoot,
       savedTab: getSavedTab(sessionId, restoreRoot),
       savedPreview: getSavedPreview(sessionId, restoreRoot),
-      pending: getLatestPreviewOpenRequest(),
+      pending,
       handledOpenSeq: panelRef.current.handledOpenSeq,
       currentPreview: switchedSession ? null : panelRef.current.previewRef,
       switchedSession,
       followSessionRoot: panelRef.current.followSessionRoot,
     })
     dispatchPanel({ type: 'APPLY_RESTORE', tab: decision.tab, previewRef: decision.previewRef, followSessionRoot: decision.followSessionRoot, handledOpenSeq: decision.handledOpenSeq })
+    // pending 是模块级一次性请求:一旦被本会话的恢复决策消费就作废,
+    // 否则 Panel 关抽屉/切会话卸载重挂后会把旧请求当待办重放。
+    if (pending !== null && decision.handledOpenSeq === pending.seq) clearPreviewOpenRequest(pending.seq)
     for (const effect of decision.effects) {
       if (effect.kind === 'save-tab') savePreviewTab(effect.sessionId, effect.root, effect.tab)
       else if (effect.kind === 'open-pending') {
@@ -412,8 +418,10 @@ export function Panel(props: {
   // 的 pending 分支因 seq 已处理跳过(只切目录没内容)。
   const handledOpenSeqRef = useRef(panelRef.current.handledOpenSeq)
   useEffect(() => { handledOpenSeqRef.current = panelRef.current.handledOpenSeq }, [panelTick])
-  const consumeOpenRequest = useCallback((req: { root: string; rel: string; name: string; seq: number }): void => {
+  const consumeOpenRequest = useCallback((req: { sessionId: string | null; root: string; rel: string; name: string; seq: number }): void => {
     if (req.seq <= handledOpenSeqRef.current) return
+    // 请求归属别的会话:不消费(旧会话的接管请求不能把文件带进当前会话)。
+    if (!previewOpenRequestForSession(req, sessionId)) return
     // 显式打开请求:停留在该根,不再被会话 cwd 同步拉回
     dispatchPanel({ type: 'SET_FOLLOW', follow: false })
     setTab('preview')
@@ -423,6 +431,8 @@ export function Panel(props: {
       return
     }
     dispatchPanel({ type: 'MARK_HANDLED', seq: req.seq })
+    // 一次性:消费即作废,Panel 卸载重挂(关抽屉/切会话)不再重放旧文件。
+    clearPreviewOpenRequest(req.seq)
     openPreview({ name: req.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${req.rel}`, rel: req.rel, size: null })
   }, [root, loadPreviewPage, dispatchPanel, sessionId])
   useEffect(() => {
