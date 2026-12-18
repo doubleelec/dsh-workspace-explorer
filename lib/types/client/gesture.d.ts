@@ -1,5 +1,5 @@
 export declare const ARM_MS = 400;
-export declare const MENU_MS = 1200;
+export declare const MENU_MS = 2000;
 export declare const MOVE_TOLERANCE = 10;
 export type GesturePhase = 'idle' | 'armed' | 'dragging' | 'menu' | 'cancelled';
 export interface GestureSample {

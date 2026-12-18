@@ -132,6 +132,7 @@ export function Panel(props: {
   const [gestureArmed, setGestureArmed] = useState<string | null>(null)
   const [touchBlocked, setTouchBlocked] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const gestureMenuRelRef = useRef<string | null>(null)
   const suppressClickRef = useRef(false)
   const clipboard = store.useClipboard()
   const dirsRef = useRef(dirs)
@@ -453,8 +454,9 @@ export function Panel(props: {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(15)
   }
 
-  // 手机浏览器没有右键:触摸走状态机(400ms 武装、1200ms 静止弹菜单、明显移动进入拖动)。
+  // 手机浏览器没有右键:触摸走状态机(400ms 武装、2000ms 静止弹菜单、明显移动进入拖动)。
   // 只有 armed/dragging 状态的行才 draggable,防止长按菜单同时发射引用。
+  // 一旦进入过 armed/dragging/menu,这次按压结束后的 click 一律吞掉(预览只属于轻点)。
   const clearGesture = (): void => {
     const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
@@ -465,7 +467,7 @@ export function Panel(props: {
   const finishGestureWithMenu = (pending: NonNullable<typeof gestureRef.current>): void => {
     clearTimeout(pending.timer)
     suppressClickRef.current = true
-    setTimeout(() => { suppressClickRef.current = false }, 400)
+    gestureMenuRelRef.current = pending.entry.rel
     gestureRef.current = null
     setGestureArmed(null)
     setTouchBlocked(null)
@@ -474,15 +476,21 @@ export function Panel(props: {
   const applyGesturePhase = (pending: NonNullable<typeof gestureRef.current>, next: GesturePhase): void => {
     pending.phase = next
     if (next === 'armed') {
+      suppressClickRef.current = true
       setGestureArmed(pending.entry.rel)
       setTouchBlocked(null)
       vibrateArm()
     } else if (next === 'menu') finishGestureWithMenu(pending)
-    else if (next === 'dragging' || next === 'cancelled') clearTimeout(pending.timer)
+    else if (next === 'dragging' || next === 'cancelled') {
+      if (next === 'dragging') suppressClickRef.current = true
+      clearTimeout(pending.timer)
+    }
   }
   const onRowTouchStart = (ev: React.TouchEvent, entry: WsEntry): void => {
     if (ev.touches.length !== 1) return
     clearGesture()
+    suppressClickRef.current = false
+    gestureMenuRelRef.current = null
     setTouchBlocked(entry.rel)
     const x = ev.touches[0].clientX
     const y = ev.touches[0].clientY
@@ -775,7 +783,8 @@ export function Panel(props: {
 
   // 拖拽:文件 → 引用标记;目录 → 目录树文本(落点处异步生成)
   const onDragStart = (ev: React.DragEvent, entry: WsEntry): void => {
-    if (suppressClickRef.current) { ev.preventDefault(); return }
+    // 触摸菜单已终局这次按压的行不许再发射拖放数据;armed/dragging 与鼠标拖拽正常放行。
+    if (gestureMenuRelRef.current === entry.rel) { ev.preventDefault(); return }
     ev.dataTransfer.setData('text/plain', entry.type === 'directory' ? entry.name : refAt(entry))
     ev.dataTransfer.setData(MARKER, JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
     ev.dataTransfer.effectAllowed = 'copy'

@@ -14,7 +14,7 @@ describe('file-row gesture decision core', () => {
     expect(decideGesture('idle', { elapsed: ARM_MS, dx: 6, dy: 6 })).toBe('armed')
   })
 
-  it('opens the menu at 1200ms without significant movement', () => {
+  it('opens the menu at the static-hold delay without significant movement', () => {
     expect(decideGesture('armed', { elapsed: MENU_MS, dx: 0, dy: 0 })).toBe('menu')
   })
 
