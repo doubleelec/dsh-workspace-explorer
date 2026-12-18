@@ -589,7 +589,7 @@ describe('Panel file operations (context menu)', () => {
     await waitFor(() => expect(screen.queryByDisplayValue('new.txt')).not.toBeInTheDocument())
   })
 
-  it('F2 on a row starts inline rename', async () => {
+  it('F2 does not start rename; the context menu is the only entry point', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -597,7 +597,7 @@ describe('Panel file operations (context menu)', () => {
 
     const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
     fireEvent.keyDown(row, { key: 'F2' })
-    expect(screen.getByDisplayValue('foo.txt')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('foo.txt')).not.toBeInTheDocument()
   })
 
   it('shows a visible error when the host refuses a rename', async () => {

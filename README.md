@@ -46,7 +46,7 @@ DSH's built-in sidebar can open files too — File Pop's edge is that everything
 - ⛶ **Fullscreen mode** — the header toggle (next to close) expands the popup over the whole session area for big files / long Markdown; click again to restore, `Esc` exits fullscreen first; the corner handle stays visible — dragging it exits fullscreen and lands back in the normal popup
 - 🖱 **Drag & drop** — drop a file into the composer to insert at the caret (fullscreen dashed hint); dropping elsewhere appends to the end. **Folders are draggable too** — dropping a directory inserts a depth-limited compact tree listing
 - 🖱 **Multi-select & batch insert** — Shift / ⌘ click to select multiple rows, then insert all of them at once (files → references, folders → tree listings)
-- 🗂 **Right-click file operations** — Copy / Cut / Paste / Rename straight from a row's context menu (or `F2`); paste into a folder or the current root, with multi-select support. Conflicting names are refused with a visible message — nothing is overwritten.
+- 🗂 **Right-click file operations** — Copy / Cut / Paste / Rename straight from a row's context menu; paste into a folder or the current root, with multi-select support. Conflicting names are refused with a visible message — nothing is overwritten.
 - ⌨️ **`@` mention anywhere** — type `@` in the composer to fuzzy-find workspace files (name or path, 50 suggestions, 500-path lexicon highlight) — works even with the panel closed, via sessions-cwd auto-discovery
 - 🌓 **Theme-aware** — built entirely on DSH's `--dsw-alias-*` design tokens; adapts to light/dark with a native dialog look (16px radius, lv3 shadow)
 - 🔍 **Search & filter** — filter files by name across the whole tree (up to 5000 entries / 10 levels, match count shown)
@@ -77,7 +77,7 @@ dsh plugin --profile web add -w @doubleelec/dsh-file-pop@latest
 
 1. Click the **“Workspace Files” pill** (feature name + folder icon) at the top right of the session header, beside the Session log button, to open the popup.
 2. Expand directories to browse files; **click a file to preview it**.
-3. **Right-click** a file or folder for Copy / Cut / Paste / Rename; right-click empty space to paste into the current folder. Press `F2` on a row to rename it inline.
+3. **Right-click** a file or folder for Copy / Cut / Paste / Rename; right-click empty space to paste into the current folder.
 4. Click the **⏎ button** at a row's head (or drag the file into the composer, or type `@` + filename) to reference it, then send.
 5. Use the **Settings** tab at the top of the popup (or DSH Settings → File Pop) to adjust panel behavior.
 
