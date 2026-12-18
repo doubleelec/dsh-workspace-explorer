@@ -807,4 +807,39 @@ describe('Panel file operations (context menu)', () => {
       vi.useRealTimers()
     }
   })
+
+  const dropEvent = (payload: unknown) => ({
+    dataTransfer: {
+      types: ['application/x-dsh-ws-file'],
+      getData: () => JSON.stringify(payload),
+      dropEffect: '',
+      setData: () => {},
+    },
+  })
+
+  it('dropping a file onto a folder moves it via the host move request', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
+
+    const folder = screen.getByText('src').closest('[role="button"]') as HTMLElement
+    fireEvent.dragOver(folder, dropEvent({ root: '/ws', rel: 'foo.txt', type: 'file' }))
+    expect(folder.className).toContain('drop-target')
+    fireEvent.drop(folder, dropEvent({ root: '/ws', rel: 'foo.txt', type: 'file' }))
+    await waitFor(() => expect(callBody('move')).toMatchObject({ root: '/ws', sources: ['foo.txt'], destRel: 'src' }))
+  })
+
+  it('dropping onto a file row or itself does nothing', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
+
+    const fileRow = screen.getByText('bar.txt').closest('[role="button"]') as HTMLElement
+    fireEvent.drop(fileRow, dropEvent({ root: '/ws', rel: 'foo.txt', type: 'file' }))
+    const folder = screen.getByText('src').closest('[role="button"]') as HTMLElement
+    fireEvent.drop(folder, dropEvent({ root: '/ws', rel: 'src', type: 'directory' }))
+    expect(callBody('move')).toBeUndefined()
+  })
 })

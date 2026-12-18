@@ -197,6 +197,9 @@ export function DrawerRoot() {
       const payload = readPayload(e)
       const target = e.target instanceof HTMLElement ? e.target : null
       const inComposer = !!target?.closest('[data-composer-card] textarea')
+      const inPopup = !!target?.closest('[data-dshwe-popup]')
+      // 面板内的行级落点(move 到文件夹)由 Panel 在 React 层处理;这里只处理输入框插入。
+      if (inPopup && !inComposer) { setDragKind(null); return }
       // 目录:插入 @引用(与面板点击一致)
       if (payload?.type === 'directory') {
         e.preventDefault(); e.stopPropagation(); setDragKind(null)

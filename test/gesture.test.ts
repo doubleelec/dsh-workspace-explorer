@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ARM_MS, MENU_MS, decideGesture, isSignificantMove } from '../src/client/gesture'
+import { ARM_MS, MENU_MS, decideDrop, decideGesture, isSignificantMove, isSelfOrSubtree } from '../src/client/gesture'
 
 describe('file-row gesture decision core', () => {
   it('stays idle before the arm threshold', () => {
@@ -33,5 +33,38 @@ describe('file-row gesture decision core', () => {
 
   it('never leaves menu once opened', () => {
     expect(decideGesture('menu', { elapsed: 5000, dx: 100, dy: 100 })).toBe('menu')
+  })
+})
+
+describe('drop routing', () => {
+  it('moves a file into a folder', () => {
+    expect(decideDrop({ root: '/ws', rel: 'a.txt', type: 'file' }, 'src', 'directory', '/ws'))
+      .toEqual({ kind: 'move', root: '/ws', source: 'a.txt', destRel: 'src' })
+  })
+
+  it('moves a folder into another folder', () => {
+    expect(decideDrop({ root: '/ws', rel: 'pkg', type: 'directory' }, 'src', 'directory', '/ws'))
+      .toEqual({ kind: 'move', root: '/ws', source: 'pkg', destRel: 'src' })
+  })
+
+  it('ignores file targets', () => {
+    expect(decideDrop({ root: '/ws', rel: 'a.txt', type: 'file' }, 'b.txt', 'file', '/ws'))
+      .toEqual({ kind: 'ignore' })
+  })
+
+  it('ignores self and subtree drops', () => {
+    expect(isSelfOrSubtree('pkg', 'pkg')).toBe(true)
+    expect(isSelfOrSubtree('pkg', 'pkg/sub')).toBe(true)
+    expect(isSelfOrSubtree('pkg', 'pkg2')).toBe(false)
+    expect(decideDrop({ root: '/ws', rel: 'pkg', type: 'directory' }, 'pkg', 'directory', '/ws'))
+      .toEqual({ kind: 'ignore' })
+    expect(decideDrop({ root: '/ws', rel: 'pkg', type: 'directory' }, 'pkg/sub', 'directory', '/ws'))
+      .toEqual({ kind: 'ignore' })
+  })
+
+  it('ignores missing and cross-root payloads', () => {
+    expect(decideDrop(null, 'src', 'directory', '/ws')).toEqual({ kind: 'ignore' })
+    expect(decideDrop({ root: '/other', rel: 'a.txt', type: 'file' }, 'src', 'directory', '/ws'))
+      .toEqual({ kind: 'ignore' })
   })
 })

@@ -32,3 +32,39 @@ export function decideGesture(
   if (sample.elapsed >= MENU_MS) return 'menu'
   return 'armed'
 }
+
+export interface DropPayload {
+  root?: string | null
+  rel?: string
+  type?: string
+}
+
+// True when rel is the source itself or inside the source directory.
+export function isSelfOrSubtree(sourceRel: string, targetRel: string): boolean {
+  const source = sourceRel.replace(/^\/+|\/+$/g, '')
+  const target = targetRel.replace(/^\/+|\/+$/g, '')
+  if (source === '') return false
+  return target === source || target.startsWith(source + '/')
+}
+
+export type DropAction =
+  | { kind: 'ignore' }
+  | { kind: 'move'; root: string; source: string; destRel: string }
+
+// Folder rows are the only valid move target. Files, self/subtree drops,
+// missing payloads and cross-root payloads are ignored.
+export function decideDrop(
+  payload: DropPayload | null,
+  targetRel: string,
+  targetType: string,
+  panelRoot: string | null,
+): DropAction {
+  if (payload === null || payload.rel === undefined || payload.rel === '') return { kind: 'ignore' }
+  if (targetType !== 'directory') return { kind: 'ignore' }
+  const root = payload.root ?? panelRoot
+  if (root === null || root === '') return { kind: 'ignore' }
+  if (panelRoot !== null && root !== panelRoot) return { kind: 'ignore' }
+  const destRel = targetRel.replace(/^\/+|\/+$/g, '')
+  if (payload.rel === destRel || isSelfOrSubtree(payload.rel, destRel)) return { kind: 'ignore' }
+  return { kind: 'move', root, source: payload.rel, destRel }
+}

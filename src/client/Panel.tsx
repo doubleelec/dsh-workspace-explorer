@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
   import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
-  import { ARM_MS, MENU_MS, decideGesture, type GesturePhase } from './gesture'
+  import { ARM_MS, MENU_MS, decideDrop, decideGesture, type GesturePhase } from './gesture'
+  import { MARKER } from './workspace'
  import { isHtmlFile } from './html'
  import { api } from './hostApi'
  import { tr } from './i18n'
@@ -130,6 +131,7 @@ export function Panel(props: {
   } | null>(null)
   const [gestureArmed, setGestureArmed] = useState<string | null>(null)
   const [touchBlocked, setTouchBlocked] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
   const suppressClickRef = useRef(false)
   const clipboard = store.useClipboard()
   const dirsRef = useRef(dirs)
@@ -775,9 +777,42 @@ export function Panel(props: {
   const onDragStart = (ev: React.DragEvent, entry: WsEntry): void => {
     if (suppressClickRef.current) { ev.preventDefault(); return }
     ev.dataTransfer.setData('text/plain', entry.type === 'directory' ? entry.name : refAt(entry))
-    ev.dataTransfer.setData('application/x-dsh-ws-file', JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
+    ev.dataTransfer.setData(MARKER, JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
     ev.dataTransfer.effectAllowed = 'copy'
     props.onDraggingChange(entry.type === 'directory' ? 'dir' : 'file')
+  }
+  const readDropPayload = (ev: React.DragEvent): { root?: string | null; rel?: string; type?: string } | null => {
+    try {
+      const raw = ev.dataTransfer.getData(MARKER)
+      return raw ? JSON.parse(raw) as { root?: string | null; rel?: string; type?: string } : null
+    } catch { return null }
+  }
+  const onRowDragOver = (ev: React.DragEvent, entry: WsEntry): void => {
+    if (entry.type !== 'directory') return
+    if (!Array.from(ev.dataTransfer.types ?? []).includes(MARKER)) return
+    ev.preventDefault()
+    ev.dataTransfer.dropEffect = 'move'
+    setDropTarget(entry.rel)
+  }
+  const onRowDragLeave = (entry: WsEntry): void => {
+    setDropTarget((cur) => cur === entry.rel ? null : cur)
+  }
+  const onRowDrop = async (ev: React.DragEvent, entry: WsEntry): Promise<void> => {
+    ev.preventDefault()
+    ev.stopPropagation()
+    setDropTarget(null)
+    props.onDraggingChange(null)
+    const action = decideDrop(readDropPayload(ev), entry.rel, entry.type, root)
+    if (action.kind !== 'move') return
+    try {
+      const res = await api<OpResult>('move', { root: action.root, sources: [action.source], destRel: action.destRel })
+      if (!res.ok) { setOpError(opErrorText(res.error)); return }
+      setSelected(new Set())
+      setSelAnchor(null)
+      refreshAfterOp(res.moved ?? [])
+    } catch (err) {
+      setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
+    }
   }
 
   const addWorkspace = async (): Promise<void> => {
@@ -907,11 +942,14 @@ export function Panel(props: {
     const isPreviewActive = preview?.entry.rel === entry.rel
     return (
       <div key={entry.rel} role="button" tabIndex={0}
-        className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (gestureArmed === entry.rel ? ` ${C('dshwe-row-armed')}` : '')}
+        className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (gestureArmed === entry.rel ? ` ${C('dshwe-row-armed')}` : '') + (dropTarget === entry.rel ? ` ${C('dshwe-row-drop-target')}` : '')}
         style={{ paddingLeft: 10 + depth * 16 }}
         title={isDir ? undefined : tr('row.tip')}
         draggable={touchBlocked !== entry.rel}
         onDragStart={(ev) => onDragStart(ev, entry)}
+        onDragOver={(ev) => onRowDragOver(ev, entry)}
+        onDragLeave={() => onRowDragLeave(entry)}
+        onDrop={(ev) => { void onRowDrop(ev, entry) }}
         onClick={(ev) => onRowClick(ev, entry)}
         onContextMenu={(ev) => openMenuAt(ev, entry)}
         onTouchStart={(ev) => onRowTouchStart(ev, entry)}
