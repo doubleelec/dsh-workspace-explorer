@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
+  import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
+  import { ARM_MS, MENU_MS, decideGesture, type GesturePhase } from './gesture'
  import { isHtmlFile } from './html'
  import { api } from './hostApi'
  import { tr } from './i18n'
@@ -117,7 +118,18 @@ export function Panel(props: {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const panelRootRef = useRef<HTMLDivElement | null>(null)
   const renameCommitGuardRef = useRef(false)
-  const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
+  const gestureRef = useRef<{
+    start: number
+    x: number
+    y: number
+    dx: number
+    dy: number
+    entry: WsEntry
+    phase: GesturePhase
+    timer: ReturnType<typeof setTimeout>
+  } | null>(null)
+  const [gestureArmed, setGestureArmed] = useState<string | null>(null)
+  const [touchBlocked, setTouchBlocked] = useState<string | null>(null)
   const suppressClickRef = useRef(false)
   const clipboard = store.useClipboard()
   const dirsRef = useRef(dirs)
@@ -152,7 +164,7 @@ export function Panel(props: {
   }, [menu])
   useEffect(() => { setMenu(null); setRenaming(null) }, [root, tab])
   useEffect(() => () => {
-    const pending = longPressRef.current
+    const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
   }, [])
 
@@ -420,6 +432,9 @@ export function Panel(props: {
   const openMenuAt = (ev: React.MouseEvent, target: WsEntry | null): void => {
     ev.preventDefault()
     ev.stopPropagation()
+    openMenu(target, ev.clientX, ev.clientY)
+  }
+  const openMenu = (target: WsEntry | null, clientX: number, clientY: number): void => {
     if (target !== null && !selected.has(target.rel)) {
       setSelected(new Set([target.rel]))
       setSelAnchor(target.rel)
@@ -427,50 +442,74 @@ export function Panel(props: {
     const rect = panelRootRef.current?.getBoundingClientRect()
     setOpError(null)
     setMenu({
-      x: rect ? Math.max(4, Math.min(ev.clientX - rect.left, Math.max(4, rect.width - 156))) : ev.clientX,
-      y: rect ? Math.max(4, Math.min(ev.clientY - rect.top, Math.max(4, rect.height - 176))) : ev.clientY,
+      x: rect ? Math.max(4, Math.min(clientX - rect.left, Math.max(4, rect.width - 156))) : clientX,
+      y: rect ? Math.max(4, Math.min(clientY - rect.top, Math.max(4, rect.height - 176))) : clientY,
       target,
     })
   }
+  const vibrateArm = (): void => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(15)
+  }
 
-  // 手机浏览器没有右键:触摸长按打开同一个操作菜单。
-  // 一旦触发就吃掉随后的 click,避免同时打开预览;移动超过阈值/提前松手则取消。
-  const cancelLongPress = (): void => {
-    const pending = longPressRef.current
-    if (pending === null) return
+  // 手机浏览器没有右键:触摸走状态机(400ms 武装、1200ms 静止弹菜单、明显移动进入拖动)。
+  // 只有 armed/dragging 状态的行才 draggable,防止长按菜单同时发射引用。
+  const clearGesture = (): void => {
+    const pending = gestureRef.current
+    if (pending !== null) clearTimeout(pending.timer)
+    gestureRef.current = null
+    setGestureArmed(null)
+    setTouchBlocked(null)
+  }
+  const finishGestureWithMenu = (pending: NonNullable<typeof gestureRef.current>): void => {
     clearTimeout(pending.timer)
-    longPressRef.current = null
+    suppressClickRef.current = true
+    setTimeout(() => { suppressClickRef.current = false }, 400)
+    gestureRef.current = null
+    setGestureArmed(null)
+    setTouchBlocked(null)
+    openMenu(pending.entry, pending.x, pending.y)
+  }
+  const applyGesturePhase = (pending: NonNullable<typeof gestureRef.current>, next: GesturePhase): void => {
+    pending.phase = next
+    if (next === 'armed') {
+      setGestureArmed(pending.entry.rel)
+      setTouchBlocked(null)
+      vibrateArm()
+    } else if (next === 'menu') finishGestureWithMenu(pending)
+    else if (next === 'dragging' || next === 'cancelled') clearTimeout(pending.timer)
   }
   const onRowTouchStart = (ev: React.TouchEvent, entry: WsEntry): void => {
     if (ev.touches.length !== 1) return
-    cancelLongPress()
+    clearGesture()
+    setTouchBlocked(entry.rel)
     const x = ev.touches[0].clientX
     const y = ev.touches[0].clientY
-    const timer = setTimeout(() => {
-      longPressRef.current = null
-      suppressClickRef.current = true
-      setTimeout(() => { suppressClickRef.current = false }, 400)
-      const rect = panelRootRef.current?.getBoundingClientRect()
-      if (!selected.has(entry.rel)) {
-        setSelected(new Set([entry.rel]))
-        setSelAnchor(entry.rel)
-      }
-      setOpError(null)
-      setMenu({
-        x: rect ? Math.max(4, Math.min(x - rect.left, Math.max(4, rect.width - 156))) : x,
-        y: rect ? Math.max(4, Math.min(y - rect.top, Math.max(4, rect.height - 176))) : y,
-        target: entry,
-      })
-    }, 500)
-    longPressRef.current = { timer, x, y }
+    const pending = { start: Date.now(), x, y, dx: 0, dy: 0, entry, phase: 'idle' as GesturePhase, timer: 0 as unknown as ReturnType<typeof setTimeout> }
+    const tick = (): void => {
+      const cur = gestureRef.current
+      if (cur === null) return
+      const next = decideGesture(cur.phase, { elapsed: Date.now() - cur.start, dx: cur.dx, dy: cur.dy })
+      if (next !== cur.phase) applyGesturePhase(cur, next)
+      if (gestureRef.current === cur && cur.phase !== 'menu' && cur.phase !== 'dragging' && cur.phase !== 'cancelled') cur.timer = setTimeout(tick, 50)
+    }
+    pending.timer = setTimeout(tick, 50)
+    gestureRef.current = pending
   }
   const onRowTouchMove = (ev: React.TouchEvent): void => {
-    const pending = longPressRef.current
+    const pending = gestureRef.current
     if (pending === null || ev.touches.length !== 1) return
     const touch = ev.touches[0]
-    if (Math.abs(touch.clientX - pending.x) > 10 || Math.abs(touch.clientY - pending.y) > 10) cancelLongPress()
+    pending.dx = touch.clientX - pending.x
+    pending.dy = touch.clientY - pending.y
+    const next = decideGesture(pending.phase, {
+      elapsed: Date.now() - pending.start,
+      dx: pending.dx,
+      dy: pending.dy,
+    })
+    if (next === pending.phase) return
+    applyGesturePhase(pending, next)
   }
-  const onRowTouchEnd = (): void => { cancelLongPress() }
+  const onRowTouchEnd = (): void => { clearGesture() }
 
   const copySelection = (mode: 'copy' | 'cut'): void => {
     if (root === null || menu === null) return
@@ -868,10 +907,10 @@ export function Panel(props: {
     const isPreviewActive = preview?.entry.rel === entry.rel
     return (
       <div key={entry.rel} role="button" tabIndex={0}
-        className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '')}
+        className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (gestureArmed === entry.rel ? ` ${C('dshwe-row-armed')}` : '')}
         style={{ paddingLeft: 10 + depth * 16 }}
         title={isDir ? undefined : tr('row.tip')}
-        draggable
+        draggable={touchBlocked !== entry.rel}
         onDragStart={(ev) => onDragStart(ev, entry)}
         onClick={(ev) => onRowClick(ev, entry)}
         onContextMenu={(ev) => openMenuAt(ev, entry)}
