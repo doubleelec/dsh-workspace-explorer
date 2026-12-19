@@ -161,9 +161,8 @@
 /* ---- 活跃行(正在预览的文件) ---- */
 .dshwe-row-active { background: rgba(65, 118, 230, .08); }
 .dshwe-row-active:hover { background: rgba(65, 118, 230, .14); }
-.dshwe-row-armed { background: rgba(65, 118, 230, .22); box-shadow: 0 2px 8px rgba(0,0,0,.22), inset 2px 0 0 var(--dsw-alias-state-business-primary, #4176e6); transform: translateY(-1px); }
-.dshwe-row-drop-target { background: rgba(65, 118, 230, .28) !important; box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary, #4176e6), 0 0 0 1px rgba(65,118,230,.45); }
 .dshwe-row-preview-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary, #4176e6); flex: none; margin-left: 4px; }
+.dshwe-row-drop-target { background: rgba(65, 118, 230, .28) !important; box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary, #4176e6), 0 0 0 1px rgba(65,118,230,.45); }
 .dshwe-note { padding: 6px 16px; color: var(--dsw-alias-label-caption, #8a8a8a); font-size: 12px; display: flex; align-items: center; gap: 8px; }
 .dshwe-note-err { color: var(--dsw-alias-state-error-primary, #e5484d); }
 .dshwe-spin { width: 13px; height: 13px; flex: none; border: 2px solid var(--dsw-alias-border-l2, rgba(128,128,128,.4)); border-top-color: var(--dsw-alias-state-business-primary, #4176e6); border-radius: 50%; animation: dshwe-spin .7s linear infinite; }

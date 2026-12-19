@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
   import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
-  import { ARM_MS, MENU_MS, decideDrop, decideGesture, type GesturePhase } from './gesture'
-  import { MARKER } from './workspace'
+import { decideDrop } from './gesture'
+import { MARKER } from './workspace'
  import { isHtmlFile } from './html'
  import { api } from './hostApi'
  import { tr } from './i18n'
@@ -120,23 +120,14 @@ export function Panel(props: {
   const panelRootRef = useRef<HTMLDivElement | null>(null)
   const renameCommitGuardRef = useRef(false)
   const gestureRef = useRef<{
-    start: number
+    timer: ReturnType<typeof setTimeout>
     x: number
     y: number
-    dx: number
-    dy: number
-    dropRel: string | null
-    dropType: string | null
-    dropComposer: boolean
     entry: WsEntry
-    phase: GesturePhase
-    timer: ReturnType<typeof setTimeout>
   } | null>(null)
-  const [gestureArmed, setGestureArmed] = useState<string | null>(null)
-  const [touchBlocked, setTouchBlocked] = useState<string | null>(null)
-  const [dropTarget, setDropTarget] = useState<string | null>(null)
   const gestureMenuRelRef = useRef<string | null>(null)
   const suppressClickRef = useRef(false)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
   const clipboard = store.useClipboard()
   const dirsRef = useRef(dirs)
   dirsRef.current = dirs
@@ -438,8 +429,8 @@ export function Panel(props: {
   const openMenuAt = (ev: React.MouseEvent, target: WsEntry | null): void => {
     ev.preventDefault()
     ev.stopPropagation()
-    // 手机浏览器会在长按时自己合成 contextmenu(约 400~600ms),与武装震动撞车。
-    // 触摸按压进行中(或紧随其后)吞掉合成事件:菜单只由状态机在静止阈值统一弹出。
+    // 手机浏览器会在长按时自己合成 contextmenu(约 400~600ms),与 500ms 长按菜单撞车。
+    // 触摸按压进行中(或紧随其后)吞掉合成事件:菜单只由长按计时统一弹出。
     if (gestureRef.current !== null || suppressClickRef.current) return
     openMenu(target, ev.clientX, ev.clientY)
   }
@@ -460,128 +451,55 @@ export function Panel(props: {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(15)
   }
 
-  // 手机浏览器没有右键:触摸走状态机(400ms 武装、1200ms 静止弹菜单、明显移动进入拖动)。
-  // 只有 armed/dragging 状态的行才 draggable,防止长按菜单同时发射引用。
-  // 一旦进入过 armed/dragging/menu,这次按压结束后的 click 一律吞掉(预览只属于轻点)。
+
+  // 手机浏览器没有右键:静止长按 500ms 弹菜单,明显移动取消(交给系统滚动),松手后的
+  // 合成 click 吞掉(预览只属于轻点)。 touch 不做拖拽/落点移动。
   const clearGesture = (): void => {
     const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
     gestureRef.current = null
-    setGestureArmed(null)
-    setTouchBlocked(null)
-  }
-  const finishGestureWithMenu = (pending: NonNullable<typeof gestureRef.current>): void => {
-    clearTimeout(pending.timer)
-    suppressClickRef.current = true
-    gestureMenuRelRef.current = pending.entry.rel
-    gestureRef.current = null
-    setGestureArmed(null)
-    setTouchBlocked(null)
-    openMenu(pending.entry, pending.x, pending.y)
-  }
-  const applyGesturePhase = (pending: NonNullable<typeof gestureRef.current>, next: GesturePhase): void => {
-    pending.phase = next
-    if (next === 'armed') {
-      suppressClickRef.current = true
-      setGestureArmed(pending.entry.rel)
-      setTouchBlocked(null)
-      vibrateArm()
-    } else if (next === 'menu') finishGestureWithMenu(pending)
-    else if (next === 'dragging' || next === 'cancelled') {
-      if (next === 'dragging') suppressClickRef.current = true
-      clearTimeout(pending.timer)
-    }
   }
   const onRowTouchStart = (ev: React.TouchEvent, entry: WsEntry): void => {
     if (ev.touches.length !== 1) return
     clearGesture()
     suppressClickRef.current = false
     gestureMenuRelRef.current = null
-    setTouchBlocked(entry.rel)
     const x = ev.touches[0].clientX
     const y = ev.touches[0].clientY
-    const pending = { start: Date.now(), x, y, dx: 0, dy: 0, dropRel: null as string | null, dropType: null as string | null, dropComposer: false, entry, phase: 'idle' as GesturePhase, timer: 0 as unknown as ReturnType<typeof setTimeout> }
-    const tick = (): void => {
-      const cur = gestureRef.current
-      if (cur === null) return
-      const next = decideGesture(cur.phase, { elapsed: Date.now() - cur.start, dx: cur.dx, dy: cur.dy })
-      if (next !== cur.phase) applyGesturePhase(cur, next)
-      if (gestureRef.current === cur && cur.phase !== 'menu' && cur.phase !== 'dragging' && cur.phase !== 'cancelled') cur.timer = setTimeout(tick, 50)
-    }
-    pending.timer = setTimeout(tick, 50)
-    gestureRef.current = pending
+    const timer = setTimeout(() => {
+      gestureRef.current = null
+      suppressClickRef.current = true
+      gestureMenuRelRef.current = entry.rel
+      vibrateArm()
+      if (!selected.has(entry.rel)) {
+        setSelected(new Set([entry.rel]))
+        setSelAnchor(entry.rel)
+      }
+      setOpError(null)
+      openMenu(entry, x, y)
+    }, 500)
+    gestureRef.current = { timer, x, y, entry }
   }
   const onRowTouchMove = (ev: React.TouchEvent): void => {
     const pending = gestureRef.current
     if (pending === null || ev.touches.length !== 1) return
     const touch = ev.touches[0]
-    pending.dx = touch.clientX - pending.x
-    pending.dy = touch.clientY - pending.y
-    if (pending.phase === 'armed' || pending.phase === 'dragging') {
-      // 已武装:接管触摸,阻止浏览器滚动,按手指位置判定落点
-      ev.preventDefault()
-      updateTouchDropTarget(touch.clientX, touch.clientY, pending)
-    }
-    const next = decideGesture(pending.phase, {
-      elapsed: Date.now() - pending.start,
-      dx: pending.dx,
-      dy: pending.dy,
-    })
-    if (next === pending.phase) return
-    applyGesturePhase(pending, next)
-  }
-  const rowAtPoint = (clientX: number, clientY: number): HTMLElement | null => {
-    const panel = panelRootRef.current
-    if (panel === null) return null
-    const el = elementAtPoint(clientX, clientY)
-    if (!(el instanceof HTMLElement)) return null
-    const row = el.closest('[data-dshwe-row]') as HTMLElement | null
-    return row !== null && panel.contains(row) ? row : null
-  }
-  const elementAtPoint = (clientX: number, clientY: number): HTMLElement | null => {
-    if (typeof document.elementFromPoint !== 'function') return null
-    const el = document.elementFromPoint(clientX, clientY)
-    return el instanceof HTMLElement ? el : null
-  }
-  const updateTouchDropTarget = (clientX: number, clientY: number, pending: NonNullable<typeof gestureRef.current>): void => {
-    const row = rowAtPoint(clientX, clientY)
-    const rel = row?.dataset.dshweRel ?? null
-    const type = row?.dataset.dshweType ?? null
-    const action = rel !== null && type !== null ? decideDrop({ root, rel: pending.entry.rel, type: pending.entry.type }, rel, type, root) : { kind: 'ignore' as const }
-    setDropTarget(action.kind === 'move' ? rel : null)
-    pending.dropRel = action.kind === 'move' ? rel : null
-    pending.dropType = action.kind === 'move' ? type : null
-    pending.dropComposer = false
-    if (action.kind !== 'move') {
-      const el = elementAtPoint(clientX, clientY)
-      pending.dropComposer = el instanceof HTMLElement && !!el.closest('[data-composer-card] textarea')
+    if (Math.abs(touch.clientX - pending.x) > 10 || Math.abs(touch.clientY - pending.y) > 10) {
+      clearGesture()
+      suppressClickRef.current = false
+      gestureMenuRelRef.current = null
     }
   }
-  const onRowTouchEnd = (ev: React.TouchEvent, cancelled = false): void => {
+  const onRowTouchEnd = (): void => {
     const pending = gestureRef.current
-    clearGesture()
-    setDropTarget(null)
-    if (pending === null || cancelled) return
-    if (pending.phase !== 'armed' && pending.phase !== 'dragging') return
-    const touch = ev.changedTouches?.[0]
-    if (touch) updateTouchDropTarget(touch.clientX, touch.clientY, pending)
-    void finishTouchDrop(pending)
-  }
-  const finishTouchDrop = async (pending: NonNullable<typeof gestureRef.current>): Promise<void> => {
-    if (pending.dropRel === null) {
-      if (pending.dropComposer) insertMarker(pending.entry)
-      return
-    }
-    const action = decideDrop({ root, rel: pending.entry.rel, type: pending.entry.type }, pending.dropRel, pending.dropType ?? 'file', root)
-    if (action.kind !== 'move') return
-    try {
-      const res = await api<OpResult>('move', { root: action.root, sources: [action.source], destRel: action.destRel })
-      if (!res.ok) { setOpError(opErrorText(res.error)); return }
-      setSelected(new Set())
-      setSelAnchor(null)
-      refreshAfterOp(res.moved ?? [])
-    } catch (err) {
-      setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
+    if (pending !== null) clearTimeout(pending.timer)
+    gestureRef.current = null
+    if (gestureMenuRelRef.current !== null) {
+      suppressClickRef.current = true
+      setTimeout(() => { suppressClickRef.current = false }, 400)
+    } else {
+      suppressClickRef.current = false
+      gestureMenuRelRef.current = null
     }
   }
 
@@ -845,11 +763,10 @@ export function Panel(props: {
     setPreview((prev) => prev ? { ...prev, mode: 'preview', editContent: '', dirty: false, saveError: null } : prev)
   }
 
-  // 拖拽:文件 → 引用标记;目录 → 目录树文本(落点处异步生成)
+  // 桌面拖拽到输入框插入引用。 touch 不走此路(长按只弹菜单),由触摸手势拦截。
   const onDragStart = (ev: React.DragEvent, entry: WsEntry): void => {
-    // 触摸菜单已终局这次按压的行不许再发射拖放数据;触摸拖拽进行中由手势代码接管,也不走原生路径。
     const active = gestureRef.current
-    if (gestureMenuRelRef.current === entry.rel || (active !== null && (active.phase === 'armed' || active.phase === 'dragging'))) { ev.preventDefault(); return }
+    if (gestureMenuRelRef.current === entry.rel || active !== null) { ev.preventDefault(); return }
     ev.dataTransfer.setData('text/plain', entry.type === 'directory' ? entry.name : refAt(entry))
     ev.dataTransfer.setData(MARKER, JSON.stringify({ root, rel: entry.rel, name: entry.name, type: entry.type }))
     ev.dataTransfer.effectAllowed = 'copy'
@@ -1017,9 +934,8 @@ export function Panel(props: {
     return (
       <div key={entry.rel} role="button" tabIndex={0}
         data-dshwe-row="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
-        className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (gestureArmed === entry.rel ? ` ${C('dshwe-row-armed')}` : '') + (dropTarget === entry.rel ? ` ${C('dshwe-row-drop-target')}` : '')}
-        style={gestureArmed === entry.rel ? { paddingLeft: 10 + depth * 16, touchAction: 'none' } : { paddingLeft: 10 + depth * 16 }}
-        onTouchStartCapture={(ev) => { if (ev.touches.length === 1) (ev.currentTarget as HTMLElement).style.touchAction = 'none' }}
+        className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (dropTarget === entry.rel ? ` ${C('dshwe-row-drop-target')}` : '')}
+        style={{ paddingLeft: 10 + depth * 16 }}
         title={isDir ? undefined : tr('row.tip')}
         draggable
         onDragStart={(ev) => onDragStart(ev, entry)}
@@ -1030,8 +946,8 @@ export function Panel(props: {
         onContextMenu={(ev) => openMenuAt(ev, entry)}
         onTouchStart={(ev) => onRowTouchStart(ev, entry)}
         onTouchMove={onRowTouchMove}
-        onTouchEnd={onRowTouchEnd}
-        onTouchCancel={(ev) => onRowTouchEnd(ev, true)}
+        onTouchEnd={() => onRowTouchEnd()}
+        onTouchCancel={() => onRowTouchEnd()}
         onKeyDown={(ev) => {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
           else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
@@ -1338,9 +1254,11 @@ export function Panel(props: {
         <div ref={menuRef} role="menu" className={C('dshwe-menu')} style={{ left: menu.x, top: menu.y }}>
           <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('copy')}>{tr('ops.copy')}</button>
           <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('cut')}>{tr('ops.cut')}</button>
-          <button type="button" role="menuitem"
-            disabled={clipboard === null || root === null || !sameRootPath(clipboard.root, root)}
-            onClick={() => void pasteAt()}>{tr('ops.paste')}</button>
+          {menu.target === null || menu.target.type === 'directory' ? (
+            <button type="button" role="menuitem"
+              disabled={clipboard === null || root === null || !sameRootPath(clipboard.root, root)}
+              onClick={() => void pasteAt()}>{tr('ops.paste')}</button>
+          ) : null}
           <button type="button" role="menuitem" disabled={menu.target === null}
             onClick={() => { if (menu.target !== null) startRename(menu.target) }}>{tr('ops.rename')}</button>
           <button type="button" role="menuitem" className={C('dshwe-menu-danger')}

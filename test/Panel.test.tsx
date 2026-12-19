@@ -574,9 +574,9 @@ describe('Panel file operations (context menu)', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument()
     expect(item(/复制|Copy/)).toBeInTheDocument()
     expect(item(/剪切|Cut/)).toBeInTheDocument()
-    expect(item(/粘贴|Paste/)).toBeInTheDocument()
     expect(item(/改名|Rename/)).toBeInTheDocument()
     expect(item(/删除|Delete/)).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /粘贴|Paste/ })).not.toBeInTheDocument()
     expect(screen.getByText(/已选 1 项|1 selected/)).toBeInTheDocument()
   })
 
@@ -742,7 +742,7 @@ describe('Panel file operations (context menu)', () => {
     confirm.mockRestore()
   })
 
-  it('a hold arms drag at 400ms and opens the context menu only at 1200ms', async () => {
+  it('long-pressing a row for 500ms opens the context menu and swallows the synthetic contextmenu', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -752,17 +752,11 @@ describe('Panel file operations (context menu)', () => {
     try {
       const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
-      act(() => { vi.advanceTimersByTime(450) })
-      expect(row.className).toContain('armed')
-      // 浏览器合成的 contextmenu(长按约 500ms 自己发)不得抢跑弹菜单
       fireEvent.contextMenu(row)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-      // 武装后仍可起拖:800ms 处不弹菜单
-      act(() => { vi.advanceTimersByTime(350) })
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-      act(() => { vi.advanceTimersByTime(450) })
+      act(() => { vi.advanceTimersByTime(500) })
       expect(screen.getByRole('menu')).toBeInTheDocument()
-      const dragStart = fireEvent.dragStart(row)
+      const dragStart = fireEvent.dragStart(row, { dataTransfer: { setData: () => {}, effectAllowed: '', types: [] } })
       expect(dragStart).toBe(false)
       fireEvent.touchEnd(row, { touches: [] })
       fireEvent.click(screen.getByText('foo.txt'))
@@ -772,7 +766,7 @@ describe('Panel file operations (context menu)', () => {
     }
   })
 
-  it('a tap before 400ms neither arms drag nor opens the menu', async () => {
+  it('movement during a press cancels the long-press menu', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -783,16 +777,16 @@ describe('Panel file operations (context menu)', () => {
       const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
       act(() => { vi.advanceTimersByTime(300) })
+      fireEvent.touchMove(row, { touches: [{ clientX: 30, clientY: 90 }] })
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
       fireEvent.touchEnd(row, { touches: [] })
-      act(() => { vi.advanceTimersByTime(1000) })
-      expect(row.className).not.toContain('armed')
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('significant movement after arming enters drag and never opens the menu', async () => {
+  it('releasing after a long-press never opens the preview', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -801,83 +795,8 @@ describe('Panel file operations (context menu)', () => {
     vi.useFakeTimers()
     try {
       const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
-      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
-      act(() => { vi.advanceTimersByTime(450) })
-      fireEvent.touchMove(row, { touches: [{ clientX: 30, clientY: 90 }] })
-      act(() => { vi.advanceTimersByTime(1000) })
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-      // 原生 dragstart 在触摸拖拽进行中被拦截(走手势接管路径,不写拖放数据)
-      const started = fireEvent.dragStart(row, { dataTransfer: { setData: () => {}, effectAllowed: '', types: [] } })
-      expect(started).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('touch drag released over a folder moves the file via the host move request', async () => {
-    setSession('A', '/ws')
-    opsTreeMock()
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
-
-    const folder = screen.getByText('src').closest('[role="button"]') as HTMLElement
-    const prevPoint = (document as unknown as { elementFromPoint?: unknown }).elementFromPoint
-    ;(document as unknown as { elementFromPoint: (x: number, y: number) => HTMLElement }).elementFromPoint = () => folder
-    vi.useFakeTimers()
-    try {
-      const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
-      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
-      act(() => { vi.advanceTimersByTime(450) })
-      fireEvent.touchMove(row, { touches: [{ clientX: 30, clientY: 90 }] })
-      expect(folder.className).toContain('drop-target')
-      fireEvent.touchEnd(row, { touches: [], changedTouches: [{ clientX: 30, clientY: 90 }] })
-      await act(async () => {})
-      expect(callBody('move')).toMatchObject({ root: '/ws', sources: ['foo.txt'], destRel: 'src' })
-    } finally {
-      vi.useRealTimers()
-      ;(document as unknown as { elementFromPoint?: unknown }).elementFromPoint = prevPoint
-    }
-  })
-
-  it('small movement inside tolerance still opens the menu at 1200ms', async () => {
-    setSession('A', '/ws')
-    opsTreeMock()
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
-
-    vi.useFakeTimers()
-    try {
-      const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
-      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
-      act(() => { vi.advanceTimersByTime(450) })
-      fireEvent.touchMove(row, { touches: [{ clientX: 34, clientY: 44 }] })
-      act(() => { vi.advanceTimersByTime(800) })
-      expect(screen.getByRole('menu')).toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('releasing after arming or dragging never opens the preview', async () => {
-    setSession('A', '/ws')
-    opsTreeMock()
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
-
-    vi.useFakeTimers()
-    try {
-      const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
-      // 武装后直接松手:不预览
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
       act(() => { vi.advanceTimersByTime(500) })
-      fireEvent.touchEnd(row, { touches: [] })
-      fireEvent.click(screen.getByText('foo.txt'))
-      expect(callBody('peek')).toBeUndefined()
-
-      // 拖动后松手:不预览
-      fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
-      act(() => { vi.advanceTimersByTime(450) })
-      fireEvent.touchMove(row, { touches: [{ clientX: 30, clientY: 90 }] })
       fireEvent.touchEnd(row, { touches: [] })
       fireEvent.click(screen.getByText('foo.txt'))
       expect(callBody('peek')).toBeUndefined()
