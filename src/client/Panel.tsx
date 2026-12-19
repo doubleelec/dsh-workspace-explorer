@@ -1020,7 +1020,7 @@ export function Panel(props: {
         className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (gestureArmed === entry.rel ? ` ${C('dshwe-row-armed')}` : '') + (dropTarget === entry.rel ? ` ${C('dshwe-row-drop-target')}` : '')}
         style={gestureArmed === entry.rel ? { paddingLeft: 10 + depth * 16, touchAction: 'none' } : { paddingLeft: 10 + depth * 16 }}
         title={isDir ? undefined : tr('row.tip')}
-        draggable={touchBlocked !== entry.rel}
+        draggable
         onDragStart={(ev) => onDragStart(ev, entry)}
         onDragOver={(ev) => onRowDragOver(ev, entry)}
         onDragLeave={() => onRowDragLeave(entry)}
